@@ -1,6 +1,6 @@
 # Index — Clerk
 Source: https://clerk.com/docs/llms.txt
-Pages: 2780
+Pages: 2786
 
 | Path | First heading |
 |---|---|
@@ -704,6 +704,7 @@ Pages: 2780
 | [docs/expressjs/guides/ai/mcp/agent-feedback.md](https://clerk.com/docs/expressjs/guides/ai/mcp/agent-feedback.md) | Collect feedback from agents using your MCP server |
 | [docs/expressjs/guides/ai/mcp/browser-sessions.md](https://clerk.com/docs/expressjs/guides/ai/mcp/browser-sessions.md) | Sign agents in to your app with a one-time link (Beta) |
 | [docs/expressjs/guides/ai/mcp/build-mcp-server.md](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md) | Build an MCP server in your application with Clerk |
+| [docs/expressjs/guides/ai/mcp/connect-mcp-client.md](https://clerk.com/docs/expressjs/guides/ai/mcp/connect-mcp-client.md) | Connect MCP-compatible clients to your MCP server |
 | [docs/expressjs/guides/ai/mcp/step-up-scopes.md](https://clerk.com/docs/expressjs/guides/ai/mcp/step-up-scopes.md) | Request more scopes with step-up authorization |
 | [docs/expressjs/guides/billing/for-b2b.md](https://clerk.com/docs/expressjs/guides/billing/for-b2b.md) | Clerk Billing for B2B SaaS |
 | [docs/expressjs/guides/billing/for-b2c.md](https://clerk.com/docs/expressjs/guides/billing/for-b2c.md) | Clerk Billing for B2C SaaS |
@@ -794,6 +795,8 @@ Pages: 2780
 | [docs/guides/ai/mcp/clerk-mcp-server.md](https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server.md) | Use Clerk's MCP server |
 | [docs/guides/ai/mcp/connect-mcp-client.md](https://clerk.com/docs/guides/ai/mcp/connect-mcp-client.md) | Connect MCP-compatible clients to your MCP server |
 | [docs/guides/ai/overview.md](https://clerk.com/docs/guides/ai/overview.md) | Using Clerk with AI |
+| [docs/guides/ai/personal-agent-protocol.md](https://clerk.com/docs/guides/ai/personal-agent-protocol.md) | Personal Agent Protocol |
+| [docs/guides/ai/restrict-agent-sessions.md](https://clerk.com/docs/guides/ai/restrict-agent-sessions.md) | Restrict agent sessions |
 | [docs/guides/ai/skills.md](https://clerk.com/docs/guides/ai/skills.md) | Clerk Skills |
 | [docs/guides/billing/account-credits.md](https://clerk.com/docs/guides/billing/account-credits.md) | Account credits |
 | [docs/guides/billing/custom-plans.md](https://clerk.com/docs/guides/billing/custom-plans.md) | Custom Plans and prices |
@@ -1066,6 +1069,7 @@ Pages: 2780
 | [docs/guides/organizations/create-and-manage.md](https://clerk.com/docs/guides/organizations/create-and-manage.md) | Create and manage Organizations |
 | [docs/guides/organizations/domain-verification.md](https://clerk.com/docs/guides/organizations/domain-verification.md) | Domain verification |
 | [docs/guides/organizations/metadata.md](https://clerk.com/docs/guides/organizations/metadata.md) | Organization metadata |
+| [docs/guides/organizations/multi-tenant-architecture.md](https://clerk.com/docs/guides/organizations/multi-tenant-architecture.md) | Multi-tenant architecture |
 | [docs/guides/organizations/org-slugs-in-urls.md](https://clerk.com/docs/guides/organizations/org-slugs-in-urls.md) | Use Organization slugs in URLs |
 | [docs/guides/organizations/overview.md](https://clerk.com/docs/guides/organizations/overview.md) | Organizations |
 | [docs/guides/protect/bot-protection.md](https://clerk.com/docs/guides/protect/bot-protection.md) | Challenge suspicious sign-ups |
@@ -1084,6 +1088,7 @@ Pages: 2780
 | [docs/guides/protect/protections/limit-sign-ups-per-ip-address.md](https://clerk.com/docs/guides/protect/protections/limit-sign-ups-per-ip-address.md) | Limit sign-ups per IP address |
 | [docs/guides/protect/protections/overview.md](https://clerk.com/docs/guides/protect/protections/overview.md) | Protections |
 | [docs/guides/protect/protections/require-device-intelligence.md](https://clerk.com/docs/guides/protect/protections/require-device-intelligence.md) | Require Device Intelligence checks |
+| [docs/guides/protect/protections/require-minimum-clerkjs-version.md](https://clerk.com/docs/guides/protect/protections/require-minimum-clerkjs-version.md) | Require a minimum ClerkJS version |
 | [docs/guides/protect/setup.md](https://clerk.com/docs/guides/protect/setup.md) | Set up Protect |
 | [docs/guides/protect/system-protections/require-device-intelligence.md](https://clerk.com/docs/guides/protect/system-protections/require-device-intelligence.md) | Require Device Intelligence checks |
 | [docs/guides/protect/user-enumeration-protection.md](https://clerk.com/docs/guides/protect/user-enumeration-protection.md) | User enumeration protection |
@@ -1308,6 +1313,7 @@ Pages: 2780
 | [docs/nextjs/guides/ai/mcp/agent-feedback.md](https://clerk.com/docs/nextjs/guides/ai/mcp/agent-feedback.md) | Collect feedback from agents using your MCP server |
 | [docs/nextjs/guides/ai/mcp/browser-sessions.md](https://clerk.com/docs/nextjs/guides/ai/mcp/browser-sessions.md) | Sign agents in to your app with a one-time link (Beta) |
 | [docs/nextjs/guides/ai/mcp/build-mcp-server.md](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md) | Build an MCP server in your application with Clerk |
+| [docs/nextjs/guides/ai/mcp/connect-mcp-client.md](https://clerk.com/docs/nextjs/guides/ai/mcp/connect-mcp-client.md) | Connect MCP-compatible clients to your MCP server |
 | [docs/nextjs/guides/ai/mcp/step-up-scopes.md](https://clerk.com/docs/nextjs/guides/ai/mcp/step-up-scopes.md) | Request more scopes with step-up authorization |
 | [docs/nextjs/guides/ai/prompts.md](https://clerk.com/docs/nextjs/guides/ai/prompts.md) | AI prompts |
 | [docs/nextjs/guides/billing/for-b2b.md](https://clerk.com/docs/nextjs/guides/billing/for-b2b.md) | Clerk Billing for B2B SaaS |

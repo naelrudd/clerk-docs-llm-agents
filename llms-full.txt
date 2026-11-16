@@ -1,6 +1,6 @@
 # Clerk — Full corpus (single-file)
 Source: https://clerk.com/docs/llms.txt
-Pages: 2780
+Pages: 2786
 
 ========================================================================
 
@@ -73236,6 +73236,169 @@ The **Default scopes** setting is only available when **Dynamic client registrat
 
 ========================================================================
 
+# docs/expressjs/guides/ai/mcp/connect-mcp-client.md
+
+========================================================================
+
+# Connect MCP-compatible clients to your MCP server
+
+**Before you start**
+
+- [Build an MCP server](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md?sdk=expressjs)
+
+This guide demonstrates how to connect an MCP-compatible client (**LLM app**), like Cursor, to an MCP server. It assumes that you have already built an MCP server in your application with Clerk by following the guide on [building an MCP server](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md).
+
+This guide connects clients to your own endpoint. To let a coding agent manage your Clerk account instead, use [Clerk's MCP server](https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server.md?sdk=expressjs).
+
+## Connect an MCP client to your server
+
+Use the server URL you configured in the [build and authenticate guide](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md). Use `http://localhost:3000/mcp` for a local server on the same machine, or replace it with your deployed HTTPS endpoint. Select your client, then complete sign-in and consent.
+
+### Development vs. Production Setup
+
+- **Development**: In the Clerk Dashboard, add `http://localhost:3000/mcp` to a development instance on the [**MCP servers**](https://dashboard.clerk.com/~/agents/mcp-servers) page. Then start your server with the command in the build guide, and connect a client on the same machine.
+- **Production**: Use your deployed URL (e.g., `https://your-domain.com/mcp`) for security and proper functionality.
+  > Always use HTTPS URLs in production environments. HTTP connections are not secure and may not work with all MCP clients.
+
+**Cursor**
+
+### Connecting Cursor to your MCP server
+
+1. Open **Customize** → **MCPs**, then select **New MCP Server**. You can also edit your project's `.cursor/mcp.json`.
+
+2. Add the following configuration to the JSON file:
+
+   ```json
+   { "mcpServers": { "my-mcp-server": { "url": "http://localhost:3000/mcp" } } }
+   ```
+
+3. When Cursor prompts you, select **Authenticate** for the server. Cursor opens a Clerk OAuth consent screen where you authorize it to access your user data.
+
+4. Select **Allow**. Cursor lists your tools as connected.
+
+5. Start a new chat in [**Agent Mode**](https://docs.cursor.com/chat/agent) and prompt it to fetch your Clerk user data (e.g., "What is my Clerk user data?").
+
+6. Select the **Run tool** option once it becomes available.
+
+You've now successfully connected **Cursor** to your MCP server and authenticated it using Clerk.
+
+**VSCode**
+
+### Connecting VSCode to your MCP server
+
+1. Open the Command Palette (`Cmd/Ctrl + Shift + P`) and run **MCP: Add Server**.
+
+2. Select **HTTP**, enter your configured MCP endpoint, give the server a name, and choose a configuration destination.
+
+3. Complete the trust and OAuth sign-in prompts. Alternatively, create `.vscode/mcp.json` in your project with this configuration:
+
+   ```json
+   {
+     "servers": {
+       "my-mcp-server": { "type": "http", "url": "http://localhost:3000/mcp" }
+     }
+   }
+   ```
+
+4. Use **MCP: List Servers** to start the server and complete sign-in if it hasn't started yet.
+
+5. Start a new Copilot chat (`Cmd/Ctrl + Shift + I`) and prompt it to fetch your Clerk user data (e.g., "What is my Clerk user data?").
+
+6. Select the **Run tool** option once it becomes available.
+
+You've now successfully connected **VSCode** to your MCP server and authenticated it using Clerk.
+
+**Claude Code**
+
+### Connecting Claude Code to your MCP server
+
+1. Run the following command from your command line:
+   ```bash
+   claude mcp add --transport http my-mcp-server http://localhost:3000/mcp
+   ```
+2. Run `claude` to enter the Claude Code interface.
+3. Execute the `/mcp` command to see available tools. From there, you can go through the authentication process to connect your MCP server.
+4. Once connected, you can prompt Claude Code to execute the tool with something like "What is my Clerk user data?".
+
+You've now successfully connected **Claude Code** to your MCP server and authenticated it using Clerk.
+
+**Claude Desktop**
+
+### Connecting Claude Desktop to your MCP server
+
+Use a remote connector with Claude's published Client ID Metadata Documents (CIMD) identity:
+
+1. Open **Customize** → **Connectors**, select **+ Add**, then **Add custom connector**.
+2. Enter a name and your public HTTPS MCP URL, then select **Continue**.
+3. Select **Sign in now** and **Use Claude's published identity** for a CIMD-enabled Clerk instance, then finish adding the connector and sign in.
+4. Enable the connector from **+** → **Connectors** in your chat, then ask for your Clerk user profile.
+
+On Team and Enterprise plans, an authorized owner adds the connector from **Organization settings** → **Connectors** instead of steps 1–3. Each member then opens **Customize** → **Connectors**, selects **Connect** on the connector to sign in, and enables it as in step 4. See [Claude's current connector instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) for plan-specific permissions. Remote connectors connect from Claude's servers and can't reach localhost. Use your deployed HTTPS endpoint for this connection.
+
+You've now successfully connected **Claude Desktop** to your MCP server and authenticated it using Clerk.
+
+**Windsurf**
+
+### Connecting Windsurf to your MCP server
+
+These steps configure the legacy Cascade agent. The Devin Local agent, the default for new tabs, reads MCP servers from the [Devin CLI configuration](https://docs.devin.ai/cli/extensibility/mcp/configuration) instead.
+
+1. In the Cascade panel, open the **...** (Actions) menu and select **Open MCP config file** in the MCPs section. On current releases, the file is `~/.config/devin/mcp_config.json` (or `$XDG_CONFIG_HOME/devin/mcp_config.json`) on macOS and Linux, and `%APPDATA%\devin\mcp_config.json` on Windows. Add your MCP server:
+
+   ```json
+   {
+     "mcpServers": {
+       "my-mcp-server": { "serverUrl": "http://localhost:3000/mcp" }
+     }
+   }
+   ```
+
+2. Save the file, turn on the server's toggle in the MCPs section, and follow the OAuth sign-in prompt.
+
+3. Ask the client to call `get_clerk_user_data` and inspect the result. See the [current client documentation](https://docs.devin.ai/desktop/cascade/mcp) for configuration controls.
+
+You've now successfully connected **Windsurf** to your MCP server and authenticated it using Clerk.
+
+## Expected Response Format
+
+When you successfully connect and authenticate your MCP client, prompting for your Clerk user data should return information similar to:
+
+```json
+{
+  "id": "user_example",
+  "firstName": "Alex",
+  "lastName": "Example",
+  "imageUrl": "https://example.com/avatar.png",
+  "email": "alex@example.com"
+}
+```
+
+The example server from the build guide requires `profile` and `email` and returns only profile fields and the primary email address. It excludes private metadata and other Backend API user fields. Your client may format the response differently.
+
+## Not Currently Supported
+
+The MCP protocol and spec are still in development, and as a result, implementation across clients can vary. While we are working to support all clients, there are some clients that are not currently supported:
+
+- **Cline**: While it does have MCP support, their implementation is not compatible with the latest MCP spec.
+
+## Troubleshooting
+
+If you encounter issues connecting your MCP client:
+
+1. **Authentication fails**: On the [**OAuth applications**](https://dashboard.clerk.com/~/oauth-applications) page in the Clerk Dashboard, check the client's status and metadata on the **Applications** tab. Refresh metadata if the fetch failed. Use a CIMD-compatible client and review [client admission](https://clerk.com/docs/guides/configure/auth-strategies/oauth/client-id-metadata-documents.md?sdk=expressjs) if Clerk blocks the connection. If the client only supports Dynamic Client Registration, enable **Publish DCR support** under **Client onboarding** on the **Settings** tab.
+2. **Public discovery fails or is stale**: For a hosted URL, review the saved findings in the [setup verification steps](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md#verify-authentication-and-authorization). Correct the metadata, endpoint reachability, or issuer configuration, and deploy the fix. Then select **Re-test connection** on the server's page in the Clerk Dashboard, or call `check_mcp_server` with `force_recheck: true`. A check failure doesn't undo the saved URL.
+3. **Connection refused**: Verify your MCP server is running and accessible at the specified URL.
+4. **HTTPS errors**: Make sure you're using HTTPS URLs in production environments.
+5. **Tool not available**: Confirm your client displays the tool in the list of available tools, and that the tool has been properly implemented.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/expressjs/guides/ai/mcp/step-up-scopes.md
 
 ========================================================================
@@ -90142,6 +90305,101 @@ Agent Tasks allow you to create authenticated sessions on behalf of users withou
 Clerk's AI prompt library provides curated prompts to help you work more efficiently with AI-powered development tools like Cursor, Claude Code, Codex, GitHub Copilot, and more. These prompts guide AI assistants in helping you implement Clerk's features correctly.
 
 To learn more, see the [AI prompts](https://clerk.com/docs/guides/ai/prompts.md) guide.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/ai/personal-agent-protocol.md
+
+========================================================================
+
+# Personal Agent Protocol
+
+The [Personal Agent Protocol (Poppy)](https://personalagentprotocol.org) is an open protocol that lets companies decide what agents can do, and lets people decide what their agent can do for them. Clerk supports one part of it so far: giving a person's agent a browser session that's signed in as them, so the agent can use your application. Clerk will support more of the protocol over time.
+
+To turn it on, enable Clerk's browser session endpoint, then serve a `poppy.json` file so agents can find it.
+
+> Before you enable browser sessions, [restrict what agent sessions can do in your app](https://clerk.com/docs/guides/ai/restrict-agent-sessions.md).
+
+1. ## Enable the browser session endpoint
+
+   Agents connect as OAuth clients, and your users approve them on Clerk's OAuth consent screen. Before you enable the endpoint, keep the [Account Portal](https://clerk.com/docs/guides/account-portal/overview.md) enabled, since it hosts that screen by default, or [set up a custom OAuth consent page](https://clerk.com/docs/guides/configure/auth-strategies/oauth/custom-consent-page.md).
+
+   In the Clerk Dashboard, navigate to the [**Personal Agent Protocol**](https://dashboard.clerk.com/~/agents/personal-agent-protocol) page. Toggle on **Enable Browser Session Endpoint**. If the Dashboard says your application needs to migrate to the new OAuth provider, [contact support](https://clerk.com/contact/support).
+2. ## Serve `poppy.json`
+
+   Agents look for your browser session endpoint in a `poppy.json` file at `/.well-known/poppy.json` on your app's root domain.
+
+   In `@clerk/nextjs` 7.10.0 or later, `clerkMiddleware()` serves the file for you when you set the `poppy` option:
+
+   filename: proxy.ts
+
+   ```ts
+   import { clerkMiddleware } from '@clerk/nextjs/server'
+
+   export default clerkMiddleware({
+     poppy: true,
+   })
+   ```
+
+   If you're using Next.js ≤15, the file is `middleware.ts` instead of `proxy.ts`.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/ai/restrict-agent-sessions.md
+
+========================================================================
+
+# Restrict agent sessions
+
+There are two ways Clerk can give an AI agent a browser session that's signed in as one of your users:
+
+- A [create\_browser\_session tool](https://clerk.com/docs/guides/ai/mcp/browser-sessions.md) on your MCP server, which gives the agent a one-time link to your application
+- A `browser_session_endpoint` in the [Personal Agent Protocol (Poppy)](https://clerk.com/docs/guides/ai/personal-agent-protocol.md)
+
+Clerk restricts what an agent session can do with Clerk itself. A session from the `create_browser_session` tool, for instance, [can't change the user's profile or sign out](https://clerk.com/docs/guides/ai/mcp/browser-sessions.md#what-the-session-can-do). Your app's backend still sees an ordinary signed-in session, so what agents can do with your own features is up to you.
+
+Before you enable either, update your app to restrict what agents can do when they act for your users. For example, you might block payments or account deletion during an agent session.
+
+## Check for an agent session
+
+The [`Auth` object](https://clerk.com/docs/reference/backend/types/auth-object.md) has an `agent` property. It's `undefined` for an ordinary session, and holds details about the agent when an agent is using the session. It requires `@clerk/nextjs` 7.10.0 or later, `@clerk/express` 2.1.90 or later, or `@clerk/backend` 3.29.0 or later.
+
+The following example blocks agents from a billing route:
+
+filename: app/api/billing/route.ts
+```ts
+import { auth } from '@clerk/nextjs/server'
+
+export async function POST() {
+  const { userId, agent } = await auth()
+
+  if (!userId) {
+    return new Response('Unauthorized', { status: 401 })
+  }
+
+  if (agent) {
+    return new Response('Agents cannot change billing', { status: 403 })
+  }
+
+  // Update billing for the user
+}
+```
+
+The example uses Next.js's `auth()` helper. The `Auth` object from other Clerk SDKs has the same `agent` property, such as the one `getAuth(req)` returns in Express.
+
+If your backend [verifies session tokens without a Clerk SDK](https://clerk.com/docs/guides/sessions/manual-jwt-verification.md), check the [session token](https://clerk.com/docs/guides/sessions/session-tokens.md) for the `agt` claim instead. Clerk adds it only when an agent is using the session.
 
 ---
 
@@ -145528,6 +145786,76 @@ Now that you understand Organization metadata, you can:
 
 ========================================================================
 
+# docs/guides/organizations/multi-tenant-architecture.md
+
+========================================================================
+
+# Multi-tenant architecture
+
+Who you sell to decides whether your app needs to be multi-tenant and how to model that in Clerk. Most apps fit one of three models:
+
+- [B2C](#b2c-business-to-consumer): You sell to individuals. Each person has one account, and you usually don't need Organizations.
+- [B2B](#b2b-business-to-business): You sell to businesses. Each person has one account and can belong to several Organizations.
+- [Platforms](#platforms): Your customers serve their own users. Use Organizations if those users can share accounts across customers, or a separate Clerk application for each customer if they can't.
+
+## B2C: Business to consumer
+
+B2C companies focus on selling products or services directly to consumers. Examples include Netflix, Headspace, and Spotify. Clerk supports this model out of the box with little-to-no configuration.
+
+In a typical B2C app:
+
+- A user creates a single account with your service.
+- All users share one user pool.
+- Authentication connections enabled for the Clerk application instance are available to all users.
+- The application uses your company's branding, with no per-customer white-labeling.
+- The application is accessible under a single domain (for example: `example.com` or `app.example.com`).
+
+> Organizations are generally unnecessary in B2C apps because users typically sign up as individuals, rather than as part of a team, organization, or workspace. If the app adds shared resources, Organizations can represent those teams or workspaces.
+
+## B2B: Business to business
+
+B2B companies sell to other businesses. Examples include GitHub, Vercel, Salesforce, Sentry, and Clerk. In multi-tenant B2B SaaS apps, Organizations (sometimes called teams or workspaces) manage users, memberships, and access to each customer's resources based on Roles.
+
+B2B SaaS applications with the following characteristics are well supported with Clerk:
+
+- A single application deployment that serves multiple business customers (multi-tenant)
+- A shared user pool in one Clerk application instance, where a user can sign in with one account and belong to multiple Organizations, with a different Role in each
+- Social connections enabled for the instance and Enterprise SSO connections linked to specific Organizations
+- Your own branding or elements of your customer's branding
+- A single domain for the application (for example, `app.example.com`)
+
+Some B2B apps also offer Personal Accounts outside their Organizations. For example, GitHub lets users create repositories under their personal account or an organization they belong to.
+
+Each Clerk application has separate [development and production instances](https://clerk.com/docs/guides/development/managing-environments.md), which don't share user accounts. Organizations within one instance share a user pool. If each customer needs an isolated pool or independent instance-level settings, use a separate Clerk application for each customer. The [Platforms model](#platforms) is one example.
+
+## Platforms
+
+Platforms serve businesses that, in turn, serve their own users. Examples include e-commerce platforms like Shopify, e-learning platforms, and mortgage lending platforms. An e-learning platform, for example, might let universities create courses and enroll students. Each university has its own students, faculty, and administrators; a person using two universities may need an account in each.
+
+A platform customer may need:
+
+- Its own user pool, separate from other customers
+- A vanity domain such as `customer.example.com` or a custom domain such as `customer.com`
+- Its own branding, including authentication screens, SMS, and email templates
+- Its own authentication policies, enabled connections, and MFA requirements
+- Limits based on its subscription, such as the number of users it can invite to an Organization
+
+If customers can share a user pool and instance-level settings, an Organization can represent each customer. Organizations in the same Clerk application instance share a user pool, but can have customer-specific settings such as [Enterprise SSO connections](https://clerk.com/docs/guides/organizations/add-members/sso.md), available Roles through [Role Sets](https://clerk.com/docs/guides/organizations/control-access/role-sets.md), and [membership limits](https://clerk.com/docs/guides/organizations/configure.md#membership-limits).
+
+If customers need isolated user pools or independent instance-level settings, use separate Clerk applications. Organizations can still group users within each customer's application when those users need teams or workspaces. [Clerk for Platforms](https://clerk.com/platform) provides APIs to provision and configure applications for customers; see the [Platform API reference](https://clerk.com/docs/reference/platform-api) for current access requirements.
+
+## Integrate Organizations with your application
+
+If you use Organizations, see how to [switch between them](https://clerk.com/docs/guides/organizations/create-and-manage.md#switch-between-organizations), [read the Active Organization](https://clerk.com/docs/reference/hooks/use-organization.md), and [check access](https://clerk.com/docs/guides/organizations/control-access/check-access.md). The [Organizations overview](https://clerk.com/docs/guides/organizations/overview.md#how-do-organizations-work) explains how these pieces fit together.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/organizations/org-slugs-in-urls.md
 
 ========================================================================
@@ -146704,6 +147032,70 @@ This protection has no settings.
 
 - **If Device Intelligence can't run, every browser sign-up is blocked.** That happens if [Device Intelligence isn't enabled](#device-intelligence) or your Content Security Policy blocks it. Users on a ClerkJS too old to run Device Intelligence are blocked too. Enable this protection in your [development instance](https://clerk.com/docs/guides/development/managing-environments.md#development-instance) first, then sign up from a browser yourself before you enable it in production.
 - **Check your automated tests.** [Testing Tokens](https://clerk.com/docs/guides/development/testing/overview.md#testing-tokens) don't skip this check. End-to-end tests that drive a real browser, such as Playwright or Cypress, run the check the same way your users' browsers do, so they need to meet the same [requirements](https://clerk.com/docs/guides/protect/getting-started.md#requirements).
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/protect/protections/require-minimum-clerkjs-version.md
+
+========================================================================
+
+# Require a minimum ClerkJS version
+
+> This protection is included on every plan, and it's on by default for instances created on or after November 12, 2026. See [If it's already on](#if-its-already-on).
+
+The [protections that block or challenge](https://clerk.com/docs/guides/protect/protections/overview.md#protections-that-block-or-challenge) need a recent version of ClerkJS. On an older version, a sign-up that one of them challenges can stop without an error. Attempts from an older version come from an app that hasn't upgraded, or from a script built on an old copy of ClerkJS. **Require a minimum ClerkJS version** blocks sign-ups and sign-ins from versions older than the minimum you set, with a message that tells the developer to upgrade.
+
+## What it blocks
+
+A sign-up or sign-in is blocked when it comes from a ClerkJS version older than the **Minimum ClerkJS version** setting. A sign-up or sign-in that carries a valid [Testing Token](https://clerk.com/docs/guides/development/testing/overview.md#testing-tokens) isn't checked.
+
+Sign-ups and sign-ins from native apps built with Clerk's iOS, Android, and Expo SDKs aren't affected.
+
+## What happens when an attempt is blocked
+
+The sign-up or sign-in doesn't go through, and the user sees a message that the app uses an outdated version of Clerk. The message is written for the app's developer, in case the app itself is what's outdated. In English, the title and message are:
+
+| Attempt | Title                             | Message                                                                                                                                                     |
+| ------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-up | We couldn't complete your sign-up | This app uses an outdated version of Clerk, so signing up isn't available right now. If you're the developer, upgrade your Clerk SDK to the latest version. |
+| Sign-in | We couldn't sign you in           | This app uses an outdated version of Clerk, so signing in isn't available right now. If you're the developer, upgrade your Clerk SDK to the latest version. |
+
+Prebuilt components on current SDK versions show the title and message on a full screen, with a link to Clerk's [upgrade guides](https://clerk.com/docs/guides/development/upgrading/overview.md) and a reference code. Older SDKs, including ClerkJS 5, show a shorter error instead. See [What blocked users see](https://clerk.com/docs/guides/protect/protections/overview.md#what-blocked-users-see).
+
+Each blocked attempt appears as a `protect.sign_up.blocked` or `protect.sign_in.blocked` event in [Application Logs](https://clerk.com/docs/guides/dashboard/logs/application-logs.md#protect-events).
+
+## Settings
+
+| Setting                     | Default | Description                                                                                           |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| **Minimum ClerkJS version** | 6.42.3  | The oldest ClerkJS version that can sign up or sign in. Write it as a full version, such as `6.42.3`. |
+
+## Choose a minimum
+
+Set the minimum no higher than the version your deployed app runs. Above that, this protection blocks your own users. A new ClerkJS release doesn't reach your app right away, so check before you raise the minimum. To check your app's version, open your browser's console and run `window.Clerk.version`.
+
+## How it works with other protections
+
+With the default minimum, this protection blocks every ClerkJS version too old for the other protections that block or challenge. See the [requirements](https://clerk.com/docs/guides/protect/getting-started.md#requirements).
+
+It doesn't look at who's behind an attempt, so use it alongside the protections that target bots and fake accounts, such as [Challenge suspicious sign-ups](https://clerk.com/docs/guides/protect/bot-protection.md) and [Require Device Intelligence checks](https://clerk.com/docs/guides/protect/protections/require-device-intelligence.md).
+
+## If it's already on
+
+Each instance gets its default protections when you create it. This protection is enabled, with the default minimum, in every instance created on or after November 12, 2026, except a production instance created with **Clone development instance**, which takes its settings from your development instance. So if you created your application before that date and now create its production instance with **Create default instance**, this protection is enabled in production even if you never enabled it in development.
+
+In each instance that has it enabled, check your app's ClerkJS version: open your browser's console and run `window.Clerk.version`. If it's older than the minimum, this protection blocks every browser sign-up and sign-in that doesn't carry a Testing Token. Apps on a Core 2 SDK run ClerkJS 5, so they need the [Core 3 upgrade](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/core-3.md). Until you upgrade, [lower the minimum](#choose-a-minimum) to the version your app runs, or disable the protection in that instance.
+
+## Before you enable it
+
+- **Upgrade your app first.** Apps on a Core 2 SDK run ClerkJS 5, which is older than the default minimum, so follow the [Core 3 upgrade guide](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/core-3.md). If you bundle or host `@clerk/clerk-js` yourself, update it.
+- **Test it in development first.** Enable it in your [development instance](https://clerk.com/docs/guides/development/managing-environments.md#development-instance), then sign up and sign in from a browser yourself before you enable it in production. Automated tests that use a [Testing Token](https://clerk.com/docs/guides/development/testing/overview.md#testing-tokens) skip this protection, so they pass when your app runs an outdated version.
 
 ---
 
@@ -173524,6 +173916,169 @@ The **Default scopes** setting is only available when **Dynamic client registrat
    Once this is complete, clients that support the latest MCP spec can now invoke the `get_clerk_user_data` tool to securely fetch user data from your app, assuming the request is authorized with a Clerk OAuth token. To test this out, [learn how to connect your client LLM to the MCP server](https://clerk.com/docs/guides/ai/mcp/connect-mcp-client.md?sdk=nextjs).
 
    The next step is to replace the demo tool with your own tools, resources, and/or prompts that are relevant to your app. You can learn more about how to do this in the [MCP SDK documentation](https://modelcontextprotocol.io/docs/concepts/tools).
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/nextjs/guides/ai/mcp/connect-mcp-client.md
+
+========================================================================
+
+# Connect MCP-compatible clients to your MCP server
+
+**Before you start**
+
+- [Build an MCP server](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md?sdk=nextjs)
+
+This guide demonstrates how to connect an MCP-compatible client (**LLM app**), like Cursor, to an MCP server. It assumes that you have already built an MCP server in your application with Clerk by following the guide on [building an MCP server](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md).
+
+This guide connects clients to your own endpoint. To let a coding agent manage your Clerk account instead, use [Clerk's MCP server](https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server.md?sdk=nextjs).
+
+## Connect an MCP client to your server
+
+Use the server URL you configured in the [build and authenticate guide](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md). Use `http://localhost:3000/mcp` for a local server on the same machine, or replace it with your deployed HTTPS endpoint. Select your client, then complete sign-in and consent.
+
+### Development vs. Production Setup
+
+- **Development**: In the Clerk Dashboard, add `http://localhost:3000/mcp` to a development instance on the [**MCP servers**](https://dashboard.clerk.com/~/agents/mcp-servers) page. Then start your server with the command in the build guide, and connect a client on the same machine.
+- **Production**: Use your deployed URL (e.g., `https://your-domain.com/mcp`) for security and proper functionality.
+  > Always use HTTPS URLs in production environments. HTTP connections are not secure and may not work with all MCP clients.
+
+**Cursor**
+
+### Connecting Cursor to your MCP server
+
+1. Open **Customize** → **MCPs**, then select **New MCP Server**. You can also edit your project's `.cursor/mcp.json`.
+
+2. Add the following configuration to the JSON file:
+
+   ```json
+   { "mcpServers": { "my-mcp-server": { "url": "http://localhost:3000/mcp" } } }
+   ```
+
+3. When Cursor prompts you, select **Authenticate** for the server. Cursor opens a Clerk OAuth consent screen where you authorize it to access your user data.
+
+4. Select **Allow**. Cursor lists your tools as connected.
+
+5. Start a new chat in [**Agent Mode**](https://docs.cursor.com/chat/agent) and prompt it to fetch your Clerk user data (e.g., "What is my Clerk user data?").
+
+6. Select the **Run tool** option once it becomes available.
+
+You've now successfully connected **Cursor** to your MCP server and authenticated it using Clerk.
+
+**VSCode**
+
+### Connecting VSCode to your MCP server
+
+1. Open the Command Palette (`Cmd/Ctrl + Shift + P`) and run **MCP: Add Server**.
+
+2. Select **HTTP**, enter your configured MCP endpoint, give the server a name, and choose a configuration destination.
+
+3. Complete the trust and OAuth sign-in prompts. Alternatively, create `.vscode/mcp.json` in your project with this configuration:
+
+   ```json
+   {
+     "servers": {
+       "my-mcp-server": { "type": "http", "url": "http://localhost:3000/mcp" }
+     }
+   }
+   ```
+
+4. Use **MCP: List Servers** to start the server and complete sign-in if it hasn't started yet.
+
+5. Start a new Copilot chat (`Cmd/Ctrl + Shift + I`) and prompt it to fetch your Clerk user data (e.g., "What is my Clerk user data?").
+
+6. Select the **Run tool** option once it becomes available.
+
+You've now successfully connected **VSCode** to your MCP server and authenticated it using Clerk.
+
+**Claude Code**
+
+### Connecting Claude Code to your MCP server
+
+1. Run the following command from your command line:
+   ```bash
+   claude mcp add --transport http my-mcp-server http://localhost:3000/mcp
+   ```
+2. Run `claude` to enter the Claude Code interface.
+3. Execute the `/mcp` command to see available tools. From there, you can go through the authentication process to connect your MCP server.
+4. Once connected, you can prompt Claude Code to execute the tool with something like "What is my Clerk user data?".
+
+You've now successfully connected **Claude Code** to your MCP server and authenticated it using Clerk.
+
+**Claude Desktop**
+
+### Connecting Claude Desktop to your MCP server
+
+Use a remote connector with Claude's published Client ID Metadata Documents (CIMD) identity:
+
+1. Open **Customize** → **Connectors**, select **+ Add**, then **Add custom connector**.
+2. Enter a name and your public HTTPS MCP URL, then select **Continue**.
+3. Select **Sign in now** and **Use Claude's published identity** for a CIMD-enabled Clerk instance, then finish adding the connector and sign in.
+4. Enable the connector from **+** → **Connectors** in your chat, then ask for your Clerk user profile.
+
+On Team and Enterprise plans, an authorized owner adds the connector from **Organization settings** → **Connectors** instead of steps 1–3. Each member then opens **Customize** → **Connectors**, selects **Connect** on the connector to sign in, and enables it as in step 4. See [Claude's current connector instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) for plan-specific permissions. Remote connectors connect from Claude's servers and can't reach localhost. Use your deployed HTTPS endpoint for this connection.
+
+You've now successfully connected **Claude Desktop** to your MCP server and authenticated it using Clerk.
+
+**Windsurf**
+
+### Connecting Windsurf to your MCP server
+
+These steps configure the legacy Cascade agent. The Devin Local agent, the default for new tabs, reads MCP servers from the [Devin CLI configuration](https://docs.devin.ai/cli/extensibility/mcp/configuration) instead.
+
+1. In the Cascade panel, open the **...** (Actions) menu and select **Open MCP config file** in the MCPs section. On current releases, the file is `~/.config/devin/mcp_config.json` (or `$XDG_CONFIG_HOME/devin/mcp_config.json`) on macOS and Linux, and `%APPDATA%\devin\mcp_config.json` on Windows. Add your MCP server:
+
+   ```json
+   {
+     "mcpServers": {
+       "my-mcp-server": { "serverUrl": "http://localhost:3000/mcp" }
+     }
+   }
+   ```
+
+2. Save the file, turn on the server's toggle in the MCPs section, and follow the OAuth sign-in prompt.
+
+3. Ask the client to call `get_clerk_user_data` and inspect the result. See the [current client documentation](https://docs.devin.ai/desktop/cascade/mcp) for configuration controls.
+
+You've now successfully connected **Windsurf** to your MCP server and authenticated it using Clerk.
+
+## Expected Response Format
+
+When you successfully connect and authenticate your MCP client, prompting for your Clerk user data should return information similar to:
+
+```json
+{
+  "id": "user_example",
+  "firstName": "Alex",
+  "lastName": "Example",
+  "imageUrl": "https://example.com/avatar.png",
+  "email": "alex@example.com"
+}
+```
+
+The example server from the build guide requires `profile` and `email` and returns only profile fields and the primary email address. It excludes private metadata and other Backend API user fields. Your client may format the response differently.
+
+## Not Currently Supported
+
+The MCP protocol and spec are still in development, and as a result, implementation across clients can vary. While we are working to support all clients, there are some clients that are not currently supported:
+
+- **Cline**: While it does have MCP support, their implementation is not compatible with the latest MCP spec.
+
+## Troubleshooting
+
+If you encounter issues connecting your MCP client:
+
+1. **Authentication fails**: On the [**OAuth applications**](https://dashboard.clerk.com/~/oauth-applications) page in the Clerk Dashboard, check the client's status and metadata on the **Applications** tab. Refresh metadata if the fetch failed. Use a CIMD-compatible client and review [client admission](https://clerk.com/docs/guides/configure/auth-strategies/oauth/client-id-metadata-documents.md?sdk=nextjs) if Clerk blocks the connection. If the client only supports Dynamic Client Registration, enable **Publish DCR support** under **Client onboarding** on the **Settings** tab.
+2. **Public discovery fails or is stale**: For a hosted URL, review the saved findings in the [setup verification steps](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md#verify-authentication-and-authorization). Correct the metadata, endpoint reachability, or issuer configuration, and deploy the fix. Then select **Re-test connection** on the server's page in the Clerk Dashboard, or call `check_mcp_server` with `force_recheck: true`. A check failure doesn't undo the saved URL.
+3. **Connection refused**: Verify your MCP server is running and accessible at the specified URL.
+4. **HTTPS errors**: Make sure you're using HTTPS URLs in production environments.
+5. **Tool not available**: Confirm your client displays the tool in the list of available tools, and that the tool has been properly implemented.
 
 ---
 
