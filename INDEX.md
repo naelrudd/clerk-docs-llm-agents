@@ -1,6 +1,6 @@
 # Index — Clerk
 Source: https://clerk.com/docs/llms.txt
-Pages: 2786
+Pages: 2800
 
 | Path | First heading |
 |---|---|
@@ -705,6 +705,8 @@ Pages: 2786
 | [docs/expressjs/guides/ai/mcp/browser-sessions.md](https://clerk.com/docs/expressjs/guides/ai/mcp/browser-sessions.md) | Sign agents in to your app with a one-time link (Beta) |
 | [docs/expressjs/guides/ai/mcp/build-mcp-server.md](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md) | Build an MCP server in your application with Clerk |
 | [docs/expressjs/guides/ai/mcp/connect-mcp-client.md](https://clerk.com/docs/expressjs/guides/ai/mcp/connect-mcp-client.md) | Connect MCP-compatible clients to your MCP server |
+| [docs/expressjs/guides/ai/mcp/discovery.md](https://clerk.com/docs/expressjs/guides/ai/mcp/discovery.md) | Publish a Server Card and an AI Catalog for your MCP server (Beta) |
+| [docs/expressjs/guides/ai/mcp/public-access.md](https://clerk.com/docs/expressjs/guides/ai/mcp/public-access.md) | Allow public access to your MCP server before sign-in |
 | [docs/expressjs/guides/ai/mcp/step-up-scopes.md](https://clerk.com/docs/expressjs/guides/ai/mcp/step-up-scopes.md) | Request more scopes with step-up authorization |
 | [docs/expressjs/guides/billing/for-b2b.md](https://clerk.com/docs/expressjs/guides/billing/for-b2b.md) | Clerk Billing for B2B SaaS |
 | [docs/expressjs/guides/billing/for-b2c.md](https://clerk.com/docs/expressjs/guides/billing/for-b2c.md) | Clerk Billing for B2C SaaS |
@@ -981,11 +983,20 @@ Pages: 2786
 | [docs/guides/development/making-requests.md](https://clerk.com/docs/guides/development/making-requests.md) | Making authenticated requests |
 | [docs/guides/development/managing-environments.md](https://clerk.com/docs/guides/development/managing-environments.md) | Instances / Environments |
 | [docs/guides/development/migrating/astro-community-sdk.md](https://clerk.com/docs/guides/development/migrating/astro-community-sdk.md) | Migrating from the Astro community SDK |
+| [docs/guides/development/migrating/auth0.md](https://clerk.com/docs/guides/development/migrating/auth0.md) | Migrate from Auth0 |
 | [docs/guides/development/migrating/authjs.md](https://clerk.com/docs/guides/development/migrating/authjs.md) | Migrate from Auth.js to Clerk |
+| [docs/guides/development/migrating/better-auth.md](https://clerk.com/docs/guides/development/migrating/better-auth.md) | Migrate from Better Auth |
+| [docs/guides/development/migrating/clerk-to-clerk.md](https://clerk.com/docs/guides/development/migrating/clerk-to-clerk.md) | Migrate between Clerk instances |
 | [docs/guides/development/migrating/cognito.md](https://clerk.com/docs/guides/development/migrating/cognito.md) | Migrate from Cognito |
+| [docs/guides/development/migrating/custom-source.md](https://clerk.com/docs/guides/development/migrating/custom-source.md) | Migrate from another platform |
+| [docs/guides/development/migrating/export-from-clerk.md](https://clerk.com/docs/guides/development/migrating/export-from-clerk.md) | Export your users from Clerk |
 | [docs/guides/development/migrating/firebase.md](https://clerk.com/docs/guides/development/migrating/firebase.md) | Migrate from Firebase |
+| [docs/guides/development/migrating/how-the-cli-migrates-users.md](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md) | How the CLI migrates users |
 | [docs/guides/development/migrating/overview.md](https://clerk.com/docs/guides/development/migrating/overview.md) | Migrating |
+| [docs/guides/development/migrating/plan-your-migration.md](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md) | Plan your migration |
+| [docs/guides/development/migrating/supabase.md](https://clerk.com/docs/guides/development/migrating/supabase.md) | Migrate from Supabase |
 | [docs/guides/development/migrating/vue-community-sdk.md](https://clerk.com/docs/guides/development/migrating/vue-community-sdk.md) | Migrating from the Vue community SDK |
+| [docs/guides/development/migrating/workos.md](https://clerk.com/docs/guides/development/migrating/workos.md) | Migrate from WorkOS |
 | [docs/guides/development/offline-support.md](https://clerk.com/docs/guides/development/offline-support.md) | Enable offline support in your Expo app |
 | [docs/guides/development/override-clerk-types-interfaces.md](https://clerk.com/docs/guides/development/override-clerk-types-interfaces.md) | Override Clerk interfaces with custom types |
 | [docs/guides/development/rendering-modes.md](https://clerk.com/docs/guides/development/rendering-modes.md) | Next.js rendering modes and Clerk |
@@ -1039,6 +1050,7 @@ Pages: 2786
 | [docs/guides/development/upgrading/upgrade-guides/core-3.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/core-3.md) | Upgrade to Clerk Core 3 |
 | [docs/guides/development/upgrading/upgrade-guides/expo-v2.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/expo-v2.md) | Upgrade to @clerk/clerk-expo v2 |
 | [docs/guides/development/upgrading/upgrade-guides/ios-v1.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/ios-v1.md) | Migrate from Clerk iOS SDK v0 to v1 |
+| [docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1.md) | Upgrade to @clerk/mcp-tools 1.0 |
 | [docs/guides/development/upgrading/upgrade-guides/migrate-from-create-route-matcher.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/migrate-from-create-route-matcher.md) | Migrate away from Middleware-based auth checks |
 | [docs/guides/development/upgrading/upgrade-guides/nextjs-v6.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/nextjs-v6.md) | Upgrade to @clerk/nextjs v6 |
 | [docs/guides/development/upgrading/upgrade-guides/node-to-express.md](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/node-to-express.md) | Upgrade from Clerk's Node SDK to the Express SDK |
@@ -1314,6 +1326,8 @@ Pages: 2786
 | [docs/nextjs/guides/ai/mcp/browser-sessions.md](https://clerk.com/docs/nextjs/guides/ai/mcp/browser-sessions.md) | Sign agents in to your app with a one-time link (Beta) |
 | [docs/nextjs/guides/ai/mcp/build-mcp-server.md](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md) | Build an MCP server in your application with Clerk |
 | [docs/nextjs/guides/ai/mcp/connect-mcp-client.md](https://clerk.com/docs/nextjs/guides/ai/mcp/connect-mcp-client.md) | Connect MCP-compatible clients to your MCP server |
+| [docs/nextjs/guides/ai/mcp/discovery.md](https://clerk.com/docs/nextjs/guides/ai/mcp/discovery.md) | Publish a Server Card and an AI Catalog for your MCP server (Beta) |
+| [docs/nextjs/guides/ai/mcp/public-access.md](https://clerk.com/docs/nextjs/guides/ai/mcp/public-access.md) | Allow public access to your MCP server before sign-in |
 | [docs/nextjs/guides/ai/mcp/step-up-scopes.md](https://clerk.com/docs/nextjs/guides/ai/mcp/step-up-scopes.md) | Request more scopes with step-up authorization |
 | [docs/nextjs/guides/ai/prompts.md](https://clerk.com/docs/nextjs/guides/ai/prompts.md) | AI prompts |
 | [docs/nextjs/guides/billing/for-b2b.md](https://clerk.com/docs/nextjs/guides/billing/for-b2b.md) | Clerk Billing for B2B SaaS |

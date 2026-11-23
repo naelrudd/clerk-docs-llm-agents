@@ -1,6 +1,6 @@
 # Clerk — Full corpus (single-file)
 Source: https://clerk.com/docs/llms.txt
-Pages: 2786
+Pages: 2800
 
 ========================================================================
 
@@ -73399,6 +73399,320 @@ If you encounter issues connecting your MCP client:
 
 ========================================================================
 
+# docs/expressjs/guides/ai/mcp/discovery.md
+
+========================================================================
+
+# Publish a Server Card and an AI Catalog for your MCP server (Beta)
+
+**Before you start**
+
+- [Build an MCP server](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md?sdk=expressjs)
+
+> **Beta:** This feature is currently in beta. Functionality may change before general availability. If you run into any issues, please reach out to our [support team](https://clerk.com/contact/support).
+
+A client can read two public JSON documents to learn about your MCP server before it connects or signs in:
+
+- A [Server Card](https://github.com/modelcontextprotocol/ext-server-card) describes one MCP server: its name, version, description, and the URL to connect to. The recommended path is your MCP endpoint's URL followed by `/server-card`, such as `/mcp/server-card`.
+- An [AI Catalog](https://github.com/Agent-Card/ai-catalog) lists the Server Cards on your domain, at `/.well-known/ard.json` and `/.well-known/ai-catalog.json`.
+
+[`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) serves both with `serverCardHandler()` and `aiCatalogHandler()`. Both specifications are drafts, and so are these APIs. They follow the Server Card extension as of commit `526201b` and the AI Catalog v0.9 release candidate as of commit `19208af`. They may change in a later release. Publishing these documents doesn't guarantee that every MCP host will find or use them.
+
+This guide adds both documents to the MCP server from [Build an MCP server](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md).
+
+1. ## Install the required version
+
+   `serverCardHandler()` and `aiCatalogHandler()` require [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.0.0 or later. They don't need Clerk keys or the MCP SDK.
+
+   ```npm
+   npm install @clerk/mcp-tools@latest
+   ```
+2. ## Serve a Server Card
+
+   A Server Card needs:
+
+   - `name`: the server's name in reverse-DNS form with one slash, such as `com.example/profile`. It identifies the server and isn't a URL.
+   - `version`: one version, such as `1.0.0`, not a range.
+   - `description`: 1 to 100 characters.
+   - `resourceUrl`: the URL clients connect to. Pass the `resourceUrl` from `mcpAuthOptions`, so the card and the token audience check use the same URL.
+
+   You can also set `title`, `websiteUrl`, `icons`, `repository`, and `_meta`. The handler adds `$schema` and a streamable HTTP `remotes` entry for `resourceUrl`. When you create the handler, it validates the options and builds the card once. It throws a `Clerk error:` for anything the card can't contain.
+
+   The card is public and cached, so never put credentials, tokens, or user data in it.
+
+   In `index.ts`, mount `serverCardHandler()` with `app.all()`, so `OPTIONS` and other methods reach it. Mount it outside `mcpAuth()`.
+
+   filename: index.ts
+
+   ```ts
+   // ...
+
+   app.all(
+     '/mcp/server-card',
+     serverCardHandler({
+       name: 'com.example/profile',
+       version: '1.0.0',
+       description: 'Returns the ID of the signed-in Clerk user.',
+       resourceUrl: mcpAuthOptions.resourceUrl,
+     }),
+   )
+   app.listen(3000)
+   ```
+
+   Add `serverCardHandler` to the imports from `@clerk/mcp-tools/express`.
+3. ## Serve an AI Catalog
+
+   An AI Catalog lists one entry for each Server Card:
+
+   - `identifier`: a name for the server that stays the same wherever its card is hosted, such as `urn:air:example.com:profile`. It isn't a URL, and each identifier can appear only once.
+   - `displayName`: the server's human-readable name. Clients show it instead of the card's `title`, so keep the two the same.
+   - `url`: the exact URL of the Server Card, which can be on another host. It must use `https`, except on `localhost`, `127.0.0.1`, or `[::1]` for local development. The handler never fetches it.
+
+   [Agentic Resource Discovery](https://agenticresourcediscovery.org/spec/) defines `/.well-known/ard.json` as the path clients fetch. Some clients still read the earlier path, `/.well-known/ai-catalog.json`. Serve the same handler at both.
+
+   In `index.ts`, mount `aiCatalogHandler()` at both paths with `app.all()`, outside `mcpAuth()`.
+
+   filename: index.ts
+
+   ```ts
+   // ...
+
+   app.all(
+     ['/.well-known/ard.json', '/.well-known/ai-catalog.json'],
+     aiCatalogHandler({
+       entries: [
+         {
+           identifier: 'urn:air:example.com:profile',
+           displayName: 'Profile',
+           url: 'http://localhost:3000/mcp/server-card',
+         },
+       ],
+     }),
+   )
+   app.listen(3000)
+   ```
+
+   Add `aiCatalogHandler` to the imports from `@clerk/mcp-tools/express`.
+
+   When you deploy, replace the localhost URLs with your server's HTTPS URLs.
+4. ## Keep the discovery routes public
+
+   Clients read these documents before they sign in, so a request without a token must reach them.
+
+   Don't mount `mcpAuth()` or other authentication in front of `/mcp/server-card`, `/.well-known/ard.json`, or `/.well-known/ai-catalog.json`.
+5. ## Test the documents
+
+   Start your server, then request the card and the catalog:
+
+   filename: terminal
+
+   ```sh
+   curl -i http://localhost:3000/mcp/server-card
+   curl -i http://localhost:3000/.well-known/ard.json
+   ```
+
+   The card's `Content-Type` is `application/mcp-server-card+json`, and the catalog's is `application/ai-catalog+json`.
+
+## How the handlers answer
+
+- `GET` and `HEAD` get the document with a weak `ETag` and `Cache-Control: public, max-age=3600`. To change the cache lifetime, set `maxAge` to a number of seconds. `0` sends `public, no-cache`, so caches revalidate the document before each use.
+- A request whose `If-None-Match` matches the `ETag` gets a `304` without a body.
+- Any origin can read the documents. The handlers send `Access-Control-Allow-Origin: *` and answer the `OPTIONS` preflight. Other methods get a JSON `405`.
+- Errors are sent with `Cache-Control: no-store`, so no cache keeps them.
+- If `mcpAuthOptions.resourceUrl` is a list of URLs, one for each origin, `serverCardHandler()` serves the card for the URL that matches the request's origin. Any other origin gets a `421`. The AI Catalog returns the same document for every request. To link a different card from each origin, create one `aiCatalogHandler()` per origin.
+
+## Limitations
+
+- The handlers support a subset of each specification. A Server Card can't list SSE remotes, URL templates, or header inputs. An AI Catalog entry can only link a Server Card, and the catalog can't carry inline documents, signatures, or extensions.
+- An AI Catalog entry can carry an optional `trustManifest` that names who stands behind the server. List only claims you can back. See the [`@clerk/mcp-tools` README](https://github.com/clerk/mcp-tools#discovery-ai-catalogs-beta) for its fields.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/expressjs/guides/ai/mcp/public-access.md
+
+========================================================================
+
+# Allow public access to your MCP server before sign-in
+
+**Before you start**
+
+- [Build an MCP server](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md?sdk=expressjs)
+
+Servers built with [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) are discoverable by default. A client without an access token can connect and list your tools, resources, resource templates, and prompts, and see the name, description, and schema of every tool, the protected ones included. Calling a tool, reading a resource, or getting a prompt still needs sign-in, except for the ones you name in the `publicAccess` option. Protected resource metadata and the [Server Card](https://clerk.com/docs/expressjs/guides/ai/mcp/discovery.md) are public either way.
+
+With `publicAccess`, a client works like this:
+
+1. The client connects and lists your tools without signing in.
+2. It calls the tools you opened, such as a search or a status tool, without signing in.
+3. The first time it calls anything else, your server answers with the usual `401` challenge, and the client sends the user through Clerk's sign-in and consent screen.
+4. The client retries the call with the new access token.
+
+This guide assumes that you've completed [Build an MCP server](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server.md). It adds a public `get_server_info` tool to that server and keeps `whoami` protected.
+
+1. ## Install the required version
+
+   `discoverable` and `publicAccess` require [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.0.0 or later.
+
+   ```npm
+   npm install @clerk/mcp-tools@latest
+   ```
+2. ## Add `publicAccess` to your options
+
+   [What discoverable and publicAccess open](https://clerk.com/docs/expressjs/guides/ai/mcp/public-access.md#what-discoverable-and-publicaccess-open) explains each option.
+
+   Add `publicAccess` to `mcpAuthOptions` in `index.ts`. `mcpAuth()` reads it, and `protectedResourceMetadataHandler()` ignores it, so the same object still configures both routes.
+
+   filename: index.ts
+
+   ```ts
+   // ...
+
+   const mcpAuthOptions = {
+     // ...
+     publicAccess: {
+       tools: ['get_server_info'],
+     },
+   } satisfies McpAuthOptions
+   ```
+
+   `mcpAuth()` reads the body that `express.json()` parsed to see whether a request lists your tools or calls one. Keep `express.json()` mounted before `mcpAuth()`. Without it, `mcpAuth()` throws a `Clerk error:` for a JSON request without a token.
+3. ## Add a public tool
+
+   A request without a token has no auth info, so a public tool can't assume there's a signed-in user. Return only data that anyone may see.
+
+   In `createServer()`, register `get_server_info` next to `whoami`. For a request without a token, `authInfo` is `undefined`, and so is `req.auth`.
+
+   filename: index.ts
+
+   ```ts
+   // ...
+
+   function createServer() {
+     const server = new McpServer({ name: 'profile-server', version: '1.0.0' })
+     // Listed in `publicAccess.tools`, so clients can call it without signing in
+     server.registerTool(
+       'get_server_info',
+       { description: 'Describes what this server offers. Works without signing in.' },
+       async () => ({
+         content: [
+           {
+             type: 'text',
+             text: 'This server offers whoami, which returns your Clerk user ID after you sign in.',
+           },
+         ],
+       }),
+     )
+     server.registerTool(
+       'whoami',
+       // ...
+     )
+     return server
+   }
+   ```
+
+   `whoami` isn't in `publicAccess.tools`, so it stays protected. A call to it without a token gets the `401` before your tool runs. Keep its `isClerkAuthInfo()` check anyway. If you open the tool by mistake, the check makes it return an error instead of reading a missing user ID.
+4. ## Test public access
+
+   Start your server. Without a token, a call to `get_server_info` now succeeds with a `200` and the tool's result:
+
+   filename: terminal
+
+   ```sh
+   curl -i http://localhost:3000/mcp \
+     -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_server_info","arguments":{}}}'
+   ```
+
+   A call to `whoami` without a token still gets the `401`, with a `WWW-Authenticate` challenge that names your protected resource metadata and the scopes to request:
+
+   filename: terminal
+
+   ```sh
+   curl -i http://localhost:3000/mcp \
+     -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"whoami","arguments":{}}}'
+   ```
+
+   Then [connect an MCP client](https://clerk.com/docs/expressjs/guides/ai/mcp/connect-mcp-client.md) that supports connecting before sign-in. It lists both tools and calls `get_server_info` without asking you to sign in. When you call `whoami`, it opens Clerk's sign-in and consent screen. Some clients sign in as soon as they connect, so check your client's documentation.
+
+## What `discoverable` and `publicAccess` open
+
+`discoverable` decides whether a client without a token can see your server. `publicAccess` names the calls it can make.
+
+- `discoverable`: `true`, the default, lets a client without a token connect and list your tools, resources, resource templates, and prompts. It never opens a call. `false` requires a token for every request, as `@clerk/mcp-tools` 0.9 did. `discoverable` is only about your MCP endpoint. It has nothing to do with OAuth token introspection.
+- `publicAccess.tools`: the names of the tools a client may call without a token. List each tool by name; there's no value that opens every tool.
+- `publicAccess.resources`: the resources a client may read without a token. `true` opens every resource, and a list opens only the URIs it names. The check compares URIs exactly as the client sends them. It doesn't match URI templates or wildcards, so list each URI you want to open.
+- `publicAccess.prompts`: the prompts a client may get without a token. `true` opens every prompt, and a list opens only the prompts it names.
+
+For example, if your server defines a resource at `docs://getting-started` and a prompt named `summarize_docs`, this opens one tool, that resource, and that prompt. The server stays discoverable, so clients can still list everything else:
+
+```ts
+const mcpAuthOptions = {
+  // ...
+  publicAccess: {
+    tools: ['get_server_info'],
+    resources: ['docs://getting-started'],
+    prompts: ['summarize_docs'],
+  },
+}
+```
+
+To keep your server private, set `discoverable: false` and leave out `publicAccess`. Every request without a token then gets the `401`:
+
+```ts
+const mcpAuthOptions = {
+  // ...
+  discoverable: false,
+}
+```
+
+`publicAccess.tools`, `resources`, and `prompts` need `discoverable`. With `discoverable: false`, no client without a token can connect to reach them, so naming any of them is a TypeScript error and throws a `Clerk error:` at startup.
+
+The middleware checks a `POST` without a token against these options only when its body is `application/json`. Any other `POST` without a token gets the `401`. A mistake in `discoverable` or `publicAccess`, such as a `discoverable` that isn't `true` or `false`, throws a `Clerk error:` at startup.
+
+## Best practices
+
+A protected call still gets the same `401` challenge as before. Its `scope` lists `requiredScopes`, then `challengeScopes`, and clients request those scopes when the user signs in. The middleware still verifies any request that carries a token, even when the request asks only for something public. A token without every `requiredScopes` entry gets a `403` on every request, including calls to public tools.
+
+To ask for scopes at the first sign-in without requiring them on every request, move them from `requiredScopes` to `challengeScopes`. Keep `requiredScopes` for the scopes that every signed-in request must have. A protected tool that needs a scope beyond those still declares it with [requireAdditionalScopes()](https://clerk.com/docs/expressjs/guides/ai/mcp/step-up-scopes.md), so a token without it gets the step-up challenge.
+
+## Limitations
+
+The `401` has to come from the auth middleware. A tool can't ask the client to sign in: the MCP SDK turns an error thrown by a tool into a successful response with an error result, and clients don't treat that as a reason to sign in.
+
+MCP clients send other requests to your endpoint besides `POST`, and each one must reach the auth middleware:
+
+- While your server is discoverable, a `GET` without a token gets a `405` with `Allow: POST` instead of the `401`. Clients open a `GET` stream after they connect. A `401` there would start sign-in before the user reaches anything protected.
+- A `DELETE` without a token gets the `401`. Clients send it only to end a session, and these stateless handlers never start one.
+
+The build guide already mounts `/mcp` with `app.all()`. Keep it, and don't switch to `app.post()`.
+
+## Security considerations
+
+- **A discoverable server shows its whole list.** Don't put anything secret in the names, descriptions, or schemas of your tools, resources, and prompts. If the list itself is a secret, set `discoverable: false`.
+- **A batch is public only if every message in it is.** A batch without a token that contains one protected message gets the `401`.
+- **Tasks always need a token.** Reading a task's status or result, or canceling it, gets the `401` without a token, even for a task that a public tool started, because a task ID alone doesn't show who may read or cancel the task.
+- **Session notifications always need a token.** Cancellation, progress, and roots-changed notifications get the `401` without a token, whatever `discoverable` and `publicAccess` open. They aren't checked against the caller, so on a stateful server an open notification would let a client without a token cancel or report progress on another user's request. A client that cancels a public call without a token may get a sign-in challenge.
+- **Anyone can call a public tool.** Rate-limit or otherwise protect anything expensive that you open. Keep [submit\_feedback](https://clerk.com/docs/expressjs/guides/ai/mcp/agent-feedback.md) protected. If it's open, anyone can file misleading reports and use up your instance's 100 reports per hour. [create\_browser\_session](https://clerk.com/docs/expressjs/guides/ai/mcp/browser-sessions.md) signs a browser in as the user, so it always needs a token.
+
+* **`express.json()` bounds the bodies of requests without a token.** It reads the whole body before `mcpAuth()` sees it, so its `limit` caps how much a client without a token can make your server buffer. Set `express.json({ limit })` to the size you accept from clients without a token. The default is `100kb`. `mcpAuth()` treats a body over 1 MiB as not public, but that check isn't an exact byte limit.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/expressjs/guides/ai/mcp/step-up-scopes.md
 
 ========================================================================
@@ -130815,6 +131129,200 @@ export default function Header() {
 
 ========================================================================
 
+# docs/guides/development/migrating/auth0.md
+
+========================================================================
+
+# Migrate from Auth0
+
+The [Clerk CLI](https://clerk.com/docs/cli.md) exports your users from Auth0's Management API with `clerk migrate export auth0`, then creates them in Clerk with `clerk migrate import`.
+
+Two Auth0 limits affect this migration:
+
+- **Password hashes:** The Management API doesn't return them. Auth0 releases them only through a [support request](#get-the-password-hashes). Without them, your users arrive with no password and have to reset.
+- **Tenants over 1,000 users:** The users endpoint stops paging at 1,000. Past that, Auth0's [bulk user export job](#if-your-tenant-has-more-than-1-000-users) is the only way to get the rest.
+
+## Migrate with an AI agent
+
+If you work with an AI coding agent, the [`clerk-migrate` skill](https://clerk.com/docs/guides/ai/skills.md) can run your migration for you with the Clerk CLI. Install Clerk's skills:
+
+filename: terminal
+```sh
+npx skills add clerk/skills
+```
+
+Then ask your agent to migrate your users to Clerk. The skill exports your users, runs a dry run against your instance, and shows you what it found. It imports only after you approve.
+
+## What you need
+
+Install the [Clerk CLI](https://clerk.com/docs/cli.md), sign in, and link the project directory you'll run the migration from to the Clerk application you're importing into:
+
+filename: terminal
+```sh
+npm install -g clerk
+clerk auth login
+clerk link
+```
+
+To skip `clerk auth login` and `clerk link`, set `CLERK_SECRET_KEY` to the Secret Key of the instance you're importing into, or pass it with `--secret-key`.
+
+To skip the global install, replace `clerk` with `npx clerk@latest` in each command. To update an existing install, run `clerk update`.
+
+`import` and `undo` target the linked application's development instance by default. Pass `--instance prod` or a full instance ID to choose another. With a Secret Key, the key picks the instance, so pass the production instance's key to import into production. For other ways to pick the instance and Secret Key, see [choose the destination instance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#choose-the-destination-instance).
+
+The CLI stores each run in `.clerk/migrate/<run_id>/` and adds `.clerk/` to `.gitignore`. To store runs elsewhere, see [command behavior](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#command-behavior).
+
+> New development instances have a [limit of 100 users](https://clerk.com/docs/guides/development/managing-environments.md). Production instances have no user limit. Before creating users, the import checks a development instance's count against its limit and rejects the users past it. To rehearse with a larger export, import into development with `--allow-partial`, check the result, undo the run, then import everyone into production. See [instance user limits](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#instance-user-limits) for the commands, overrides, and fallback behavior.
+
+### An Auth0 machine-to-machine application
+
+The export authenticates as an application, not as your own Auth0 account.
+
+1. In the [Auth0 dashboard](https://manage.auth0.com), navigate to **Applications**, open **APIs**, select **Auth0 Management API**, and select the **Machine to Machine Applications** tab.
+2. Authorize an application (create one if you don't have a suitable one) and grant it the **`read:users`** scope.
+3. Copy the application's **Domain**, **Client ID**, and **Client Secret**. Use the tenant's `*.auth0.com` domain, not a custom domain. The Management API only answers on the tenant domain.
+
+## What migrates
+
+- **Passwords, if you obtain hashes from Auth0:** The import uses each `passwordHash` you add to the export as bcrypt. Without one, the user has no password.
+- **Auth0 IDs:** `user_id` is a `provider|id` string such as `auth0|abc123` or `github|12345`, and the import copies it unchanged into the Clerk user's `external_id`. To keep referencing it in your app, see [foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys).
+- **Unverified emails and phones:** They stay unverified by default. `email_verified` and `phone_verified` decide where an address lands, and a missing value counts as unverified. The import keeps an address Auth0 never confirmed off the primary fields and attaches it as unverified. The checks reject a user whose only email is unverified when your instance requires an email. To reserve those unverified addresses instead, see [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones).
+- **Names:** `given_name` and `family_name` take priority and become the first and last name. If either is present, the source ignores `name`. Without them, it splits `name`, unless it's the user's own email address, which Auth0 writes there for database users.
+- **Blocked users:** The import bans a user with `blocked: true`.
+- **Metadata:** `user_metadata`, which your users could edit in Auth0, becomes Clerk's `unsafeMetadata`, which they can still edit. `app_metadata` becomes `privateMetadata`, which is server-side only.
+- **Signup dates:** The import keeps the date from Auth0's `created_at`.
+
+## What doesn't migrate
+
+- **Social accounts:** Enable the same providers on the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections) page in the Clerk Dashboard. When a user signs in with one, Clerk links it to their imported account by verified email address. Clerk doesn't link to an address the import attached as unverified, so that sign-in creates a separate user. To link those users, import with `--reserve-unverified`. If you reserve the address and the provider doesn't confirm it, Clerk asks the user to verify it before linking. See [account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md).
+- **Multi-factor authentication (MFA) enrollments:** Auth0 doesn't export them, so users enroll again in Clerk.
+- **Identities, session counts, and tenant internals:** The import omits these fields. They have no Clerk equivalent.
+
+1. ## Export your users from Auth0
+
+   Run the export with your application's domain and client ID. The CLI reads the client secret from `AUTH0_CLIENT_SECRET`, or prompts for it:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export auth0 --domain <auth0_tenant_domain> --client-id <client_id>
+   ```
+
+   The domain works with or without a scheme, so both `my-tenant.us.auth0.com` and `https://my-tenant.us.auth0.com/` are accepted. Leave the credentials off and the CLI reads `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, and `AUTH0_CLIENT_SECRET`, then prompts for them. The prompt masks the secret, and a value entered at a prompt stays out of your shell history. If Auth0 rejects the credentials, or issues a token without `read:users`, an interactive run asks for all three again. With `--yes`, `--json`, in an agent run, or without a terminal, the export doesn't prompt. It fails and names the missing values.
+
+   The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table:
+
+   ```text
+   Field coverage
+     ✓ 412/412 have an email address
+     ✗ 0/412 have a phone number
+     ! 96/412 have a username
+     ! 300/412 have a first name
+     ! 288/412 have a last name
+   ```
+
+   Pass `-o <path>` to write the file somewhere else. The path has to end in `.json`.
+2. ### If your tenant has more than 1,000 users
+
+   The export stops at Auth0's ceiling and says so, naming the total your tenant reports:
+
+   ```text
+   Auth0 only pages through the first 1000 users on this endpoint, and this tenant
+   reports 4318. Exported what is reachable; use Auth0's bulk user export job for
+   the rest.
+   ```
+
+   Auth0 can also report a larger tenant's total as 1,000. Then the warning says the endpoint "counts no higher, so there may be more" instead of naming a total. If Auth0 returns fewer users than it reported, the export warns about that too.
+
+   The export still writes the users it got, but exits with code `1`, and `--json` output includes `truncated: true`, so a script can tell.
+
+   Run Auth0's [bulk user export job](https://auth0.com/docs/manage-users/user-migration/bulk-user-exports) for the full tenant. Auth0 delivers it gzip-compressed, so decompress it, then import that file with `clerk migrate import <path> --source auth0` instead of the CLI's own export. A file Auth0 wrote doesn't name its source, so it needs `--source`.
+3. ### Get the password hashes
+
+   Auth0's Management API returns no `password_hash` field at any tier, so the export can't include one, and warns whenever it exports users. To keep your users' passwords:
+
+   1. Open a support request with Auth0 asking for a password hash export for your tenant.
+   2. Add the digest to each user in the run's `export.json` as a `passwordHash` field. By default, the path is `.clerk/migrate/<export_run_id>/export.json`.
+   3. Use the edited file's path instead of `<export_run_id>` when you import. Importing by run ID rejects a file changed after export. The file still names its source, so it needs no `--source`:
+
+      filename: terminal
+
+      ```sh
+      clerk migrate import .clerk/migrate/<export_run_id>/export.json --dry-run
+      ```
+
+      Auth0's digests are bcrypt, which is what the `auth0` source assumes. The checks reject a user whose `passwordHash` isn't a well-formed bcrypt digest.
+
+   If you skip this, those users arrive without a password and sign in through a reset or an enabled [social connection](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/overview.md).
+4. ## Import your users into Clerk
+
+   Check the export against your Clerk instance first. A dry run writes nothing and skips the import's consent, legal acceptance, and reservation questions, so add `--skip-legal-checks` to preview importing users without [legal acceptance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#legal-acceptance), or `--reserve-unverified` to preview reserving [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones):
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <export_run_id> --dry-run
+   ```
+
+   The export recorded its source, so the import needs no `--source`. If the checks reject a user, fix the file or instance, or pass `--allow-partial` to import the users that pass. See [check before you import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#check-before-you-import).
+
+   After the checks pass, rerun the same command with `--yes` instead of `--dry-run`, keeping the input and other flags. Leave off `--yes` to confirm at a prompt.
+
+   Use the import run's ID to check its results or undo it. To [continue an interrupted import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#continue-an-interrupted-import), run the same command again.
+5. ## Verify the migration
+
+   1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+      filename: terminal
+
+      ```sh
+      clerk migrate runs <import_run_id>
+      ```
+
+   2. Confirm the users exist in Clerk:
+
+      filename: terminal
+
+      ```sh
+      clerk users list
+      ```
+
+   3. Compare the `created` count from `clerk migrate runs` against your tenant's total in Auth0. If exactly 1,000 users came across and your tenant has more, you hit the pagination ceiling.
+
+## Undo the migration
+
+Preview the users the import created, using the import run's ID:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. Add `--include-signed-in` to authorize those deletions too. Confirming at the interactive prompt also authorizes them.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. See [undo an import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#undo-an-import) for confirmation rules, refusal conditions, and retries.
+
+## Next steps
+
+- [Foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys): Keep referencing your users by the IDs they had before the migration.
+- [How the CLI migrates users](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md): Learn how the CLI checks users, continues an interrupted import, and undoes one.
+- [Account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md): Learn how Clerk links a social sign-in to an imported user.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/development/migrating/authjs.md
 
 ========================================================================
@@ -131141,6 +131649,389 @@ This guide shows how to migrate an application using Auth.js (formerly NextAuth.
 
 ========================================================================
 
+# docs/guides/development/migrating/better-auth.md
+
+========================================================================
+
+# Migrate from Better Auth
+
+The [Clerk CLI](https://clerk.com/docs/cli.md) exports your users from your Better Auth database with `clerk migrate export betterauth`, then creates them in Clerk with `clerk migrate import`.
+
+Better Auth has no fixed schema. The columns on the `user` table depend on which plugins you enabled, so the export checks which columns exist before it queries the table.
+
+## Migrate with an AI agent
+
+If you work with an AI coding agent, the [`clerk-migrate` skill](https://clerk.com/docs/guides/ai/skills.md) can run your migration for you with the Clerk CLI. Install Clerk's skills:
+
+filename: terminal
+```sh
+npx skills add clerk/skills
+```
+
+Then ask your agent to migrate your users to Clerk. The skill exports your users, runs a dry run against your instance, and shows you what it found. It imports only after you approve.
+
+## What you need
+
+Install the [Clerk CLI](https://clerk.com/docs/cli.md), sign in, and link the project directory you'll run the migration from to the Clerk application you're importing into:
+
+filename: terminal
+```sh
+npm install -g clerk
+clerk auth login
+clerk link
+```
+
+To skip `clerk auth login` and `clerk link`, set `CLERK_SECRET_KEY` to the Secret Key of the instance you're importing into, or pass it with `--secret-key`.
+
+To skip the global install, replace `clerk` with `npx clerk@latest` in each command. To update an existing install, run `clerk update`.
+
+`import` and `undo` target the linked application's development instance by default. Pass `--instance prod` or a full instance ID to choose another. With a Secret Key, the key picks the instance, so pass the production instance's key to import into production. For other ways to pick the instance and Secret Key, see [choose the destination instance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#choose-the-destination-instance).
+
+The CLI stores each run in `.clerk/migrate/<run_id>/` and adds `.clerk/` to `.gitignore`. To store runs elsewhere, see [command behavior](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#command-behavior).
+
+> New development instances have a [limit of 100 users](https://clerk.com/docs/guides/development/managing-environments.md). Production instances have no user limit. Before creating users, the import checks a development instance's count against its limit and rejects the users past it. To rehearse with a larger export, import into development with `--allow-partial`, check the result, undo the run, then import everyone into production. See [instance user limits](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#instance-user-limits) for the commands, overrides, and fallback behavior.
+
+### A connection string for your Better Auth database
+
+The export reads two tables: `user` and `account`, or `users` and `accounts` if you set Better Auth's `usePlural` option. It detects camelCase and snake\_case column names. The database role needs `SELECT` on both tables.
+
+## What migrates
+
+- **Supported password hashes:** Better Auth hashes with its own scrypt by default, and lets an app swap in bcrypt or argon2, so one database can hold more than one kind. The import detects the hasher per user:
+
+  | Stored value                                                                                    | Imported as                                                       |
+  | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+  | `<32 hex>:<128 hex>`, Better Auth's scrypt                                                      | `scrypt_werkzeug`                                                 |
+  | A well-formed `$2a$`, `$2b$`, or `$2y$` digest, with a cost from 4 to 15                        | `bcrypt`                                                          |
+  | A well-formed `$argon2id$v=19$…` or `$argon2i$v=19$…` digest, within Clerk's argon2 cost limits | `argon2id` or `argon2i`                                           |
+  | Anything else                                                                                   | The import omits the hash and creates the user without a password |
+
+  Better Auth normalizes a password to Unicode Normalization Form KC (NFKC) before hashing it, and Clerk doesn't. A password containing characters that NFKC changes, such as some accented or full-width characters, won't verify in Clerk, and that user has to reset it.
+- **OAuth-only users:** The import creates these users without credentials.
+- **Unverified emails and phones:** They stay unverified by default. `emailVerified` is a boolean here. The import keeps an address Better Auth never confirmed off the primary fields and attaches it as unverified. The checks reject a user whose only email is unverified when your instance requires an email. The same applies to `phoneNumberVerified`. To reserve those unverified addresses instead, see [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones).
+- **Active bans:** The import applies the admin plugin's `banned` flag when it's `true` and `banExpires` hasn't passed. Clerk's bans have no end date, so a temporary ban stays until you lift it in Clerk, and the checks warn you about it.
+- **Names:** The source splits `name` into `firstName` and `lastName` at the first whitespace. It uses a one-word name as the first name, and leaves out a one-word name that matches the user's own email address.
+- **Better Auth IDs:** Each user's `id` becomes the Clerk user's `external_id`, which is how a re-run recognizes the users it already created. To keep referencing it in your app, see [foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys).
+
+## What doesn't migrate
+
+- **Social accounts:** Enable the same providers on the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections) page in the Clerk Dashboard. When a user signs in with one, Clerk links it to their imported account by verified email address. Clerk doesn't link to an address the import attached as unverified, so that sign-in creates a separate user. To link those users, import with `--reserve-unverified`. If you reserve the address and the provider doesn't confirm it, Clerk asks the user to verify it before linking. See [account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md).
+- **Plugin columns without Clerk equivalents:** The export reads `displayUsername`, `role`, `banReason`, and `twoFactorEnabled`, but the import omits them, and the checks list them under `Clerk won't store`, with `displayUsername` as `display_username`. If you need them, put them in metadata with a [custom source](https://clerk.com/docs/guides/development/migrating/custom-source.md). A custom source replaces the built-in mapping, so it also has to handle the password hashers, verification, bans, and anonymous users itself.
+- **Multi-factor authentication (MFA) enrollments:** Users must enroll again in Clerk.
+
+1. ## Export your users from Better Auth
+
+   **MySQL**
+
+   Run the export, and enter your MySQL connection string, `mysql://<user>:<password>@<host>:3306/<database>`, when the CLI asks:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export betterauth
+   ```
+
+   The database role also needs to read `information_schema.columns` so the export can detect plugin columns.
+
+   **Postgres**
+
+   Run the export, and enter your Postgres connection string, `postgres://<user>:<password>@<host>:5432/<database>`, when the CLI asks:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export betterauth
+   ```
+
+   **SQLite**
+
+   Pass a SQLite file path. It must start with `file:` or `./`, or end in `.sqlite`, `.sqlite3`, or `.db`. The connection needs `PRAGMA` access so the export can detect plugin columns:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export betterauth --db-url "./db.sqlite"
+   ```
+
+   **Turso**
+
+   Pass your Turso database's `libsql://` URL. Supply its token through `TURSO_AUTH_TOKEN` or `LIBSQL_AUTH_TOKEN`, or include it in the URL's `?authToken=` parameter:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export betterauth --db-url "libsql://<database>-<org>.turso.io"
+   ```
+
+   Without `--db-url`, the CLI reads `BETTERAUTH_DB_URL`, then prompts for it. The prompt masks what you type, and a value entered at a prompt stays out of your shell history. If the database rejects the connection string, the prompt explains why and asks again. With `--yes`, `--json`, in an agent run, or without a terminal, the export doesn't prompt, and fails if the connection string is missing or rejected.
+
+   The run reports which plugin columns it found:
+
+   ```text
+   Detected plugin columns: username, displayUsername, phoneNumber, phoneNumberVerified.
+   ```
+
+   The columns it looks for are the ones Better Auth plugins add: `username` and `displayUsername` (username plugin), `phoneNumber` and `phoneNumberVerified` (phone-number plugin), `role`, `banned`, `banReason`, and `banExpires` (admin plugin), `twoFactorEnabled` (two-factor plugin), and `isAnonymous` (anonymous plugin). The export leaves absent columns out of the query. With none of them, the run says "No plugin columns detected" and exports the core user fields.
+
+   The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table:
+
+   ```text
+   Field coverage
+     ✓ 412/412 have an email address
+     ! 388/412 have a verified email
+     ! 341/412 have a password hash
+     ! 400/412 have a name
+     ! 96/412 have a username
+     ✗ 0/412 have a phone number
+   ```
+
+   Pass `-o <path>` to write the file somewhere else. The path has to end in `.json`.
+2. ### Password hashes
+
+   Better Auth stores the password digest on the `account` row for the `credential` provider, not on the user, so the export joins the two.
+
+   The export includes users without password accounts, such as users who sign in through OAuth, magic links, or passkeys. They don't count toward password coverage.
+
+   A user can have more than one credential account. When those accounts hold different password hashes, the export can't tell which one is current, so it exports that user without a password and warns you. To bring the password, keep one credential account per user in Better Auth and export again.
+3. ## Import your users into Clerk
+
+   The import skips the anonymous plugin's guest accounts and records them as `skipped`. They don't require `--allow-partial`.
+
+   Check the export against your Clerk instance first. A dry run writes nothing and skips the import's consent, legal acceptance, and reservation questions, so add `--skip-legal-checks` to preview importing users without [legal acceptance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#legal-acceptance), or `--reserve-unverified` to preview reserving [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones):
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <export_run_id> --dry-run
+   ```
+
+   The export recorded its source, so the import needs no `--source`. If the checks reject a user, fix the file or instance, or pass `--allow-partial` to import the users that pass. See [check before you import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#check-before-you-import).
+
+   After the checks pass, rerun the same command with `--yes` instead of `--dry-run`, keeping the input and other flags. Leave off `--yes` to confirm at a prompt.
+
+   Use the import run's ID to check its results or undo it. To [continue an interrupted import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#continue-an-interrupted-import), run the same command again.
+4. ## Verify the migration
+
+   1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+      filename: terminal
+
+      ```sh
+      clerk migrate runs <import_run_id>
+      ```
+
+   2. Confirm the users exist in Clerk:
+
+      filename: terminal
+
+      ```sh
+      clerk users list
+      ```
+
+   3. Sign in as one user who had a password, and one who only ever used OAuth.
+
+## Undo the migration
+
+Preview the users the import created, using the import run's ID:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. Add `--include-signed-in` to authorize those deletions too. Confirming at the interactive prompt also authorizes them.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. See [undo an import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#undo-an-import) for confirmation rules, refusal conditions, and retries.
+
+## Next steps
+
+- [Foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys): Keep referencing your users by the IDs they had before the migration.
+- [How the CLI migrates users](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md): Learn how the CLI checks users, continues an interrupted import, and undoes one.
+- [Account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md): Learn how Clerk links a social sign-in to an imported user.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/development/migrating/clerk-to-clerk.md
+
+========================================================================
+
+# Migrate between Clerk instances
+
+Use two [Clerk CLI](https://clerk.com/docs/cli.md) commands to move users between instances, such as from development to production or between applications. Each command names its own target, so you never swap a Secret Key between steps.
+
+> Clerk's API never returns password digests, time-based one-time password (TOTP) secrets, or backup codes, so `clerk migrate export clerk` can't copy them, and the users you migrate will have to reset their password in the destination. The CLI exports identifiers, names, metadata, and original signup dates. To keep passwords, [import a Clerk Dashboard export](#keep-passwords-with-a-clerk-dashboard-export) instead.
+
+## Migrate with an AI agent
+
+If you work with an AI coding agent, the [`clerk-migrate` skill](https://clerk.com/docs/guides/ai/skills.md) can run your migration for you with the Clerk CLI. Install Clerk's skills:
+
+filename: terminal
+```sh
+npx skills add clerk/skills
+```
+
+Then ask your agent to migrate your users to Clerk. The skill exports your users, runs a dry run against your instance, and shows you what it found. It imports only after you approve.
+
+## What you need
+
+Install the [Clerk CLI](https://clerk.com/docs/cli.md), sign in, and link the project directory you'll run the migration from to the Clerk application you're importing into:
+
+filename: terminal
+```sh
+npm install -g clerk
+clerk auth login
+clerk link
+```
+
+To skip `clerk auth login` and `clerk link`, set `CLERK_SECRET_KEY` to the Secret Key of the instance you're importing into, or pass it with `--secret-key`.
+
+To skip the global install, replace `clerk` with `npx clerk@latest` in each command. To update an existing install, run `clerk update`.
+
+`import` and `undo` target the linked application's development instance by default. Pass `--instance prod` or a full instance ID to choose another. With a Secret Key, the key picks the instance, so pass the production instance's key to import into production. For other ways to pick the instance and Secret Key, see [choose the destination instance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#choose-the-destination-instance).
+
+The CLI stores each run in `.clerk/migrate/<run_id>/` and adds `.clerk/` to `.gitignore`. To store runs elsewhere, see [command behavior](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#command-behavior).
+
+> New development instances have a [limit of 100 users](https://clerk.com/docs/guides/development/managing-environments.md). Production instances have no user limit. Before creating users, the import checks a development instance's count against its limit and rejects the users past it. To rehearse with a larger export, import into development with `--allow-partial`, check the result, undo the run, then import everyone into production. See [instance user limits](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#instance-user-limits) for the commands, overrides, and fallback behavior.
+
+Your CLI login, or the Secret Keys you pass, needs access to both instances. If they're two instances of one linked application, `--instance dev` and `--instance prod` are enough. If they're separate applications, target each with its own `--app <application_id> --instance <instance>` or `--secret-key <secret_key>`.
+
+## What migrates
+
+- **Passwords and TOTP secrets, from a Dashboard export:** Importing a Clerk Dashboard export keeps them. `clerk migrate export clerk` can't export them, so users you migrate that way must reset their password in the destination instance. Plan how you'll tell them before you cut over.
+- **Verified primary identifiers:** The CLI exports verified and unverified emails and phones in separate fields, primary first. The import attaches them in that order. Clerk puts the first entry on the user and attaches the rest afterward, so the order decides which address a user signs in with. If the primary isn't verified, the CLI exports it as unverified, and the first verified address becomes primary instead. By default, unverified addresses stay unverified. The checks reject a user whose only email is unverified when the destination requires an email. To reserve those unverified addresses instead, see [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones).
+- **Signup dates, from either export:** The import copies `created_at`. The CLI's API export also includes `legal_accepted_at`; the Dashboard CSV doesn't.
+- **Metadata, from the CLI's API export:** `publicMetadata`, `privateMetadata`, and `unsafeMetadata` keep their trust levels. The Dashboard CSV doesn't include metadata.
+- **Account state, from the CLI's API export:** The import copies `banned`, `createOrganizationEnabled`, `createOrganizationsLimit`, and `deleteSelfEnabled`. The Dashboard CSV doesn't include these fields.
+- **Clerk user IDs:** Each user's ID in the source instance becomes `external_id`. The destination instance mints new `user_` IDs. If your app stores the old ones, read the original through a session token claim. See [foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys). With the CLI's API export, an existing `external_id` moves to `privateMetadata` as `clerkExternalId`.
+
+## What doesn't migrate
+
+- **Backup codes and other account data:** Neither export includes backup codes. The import omits Organizations, sessions, social accounts, passkeys, Web3 wallets, and profile images.
+
+1. ## Export from the source instance
+
+   Run the export, naming the source instance:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export clerk --instance dev
+   ```
+
+   If you pass `--secret-key` and `--instance` together, the instance has to match the key's, or the export refuses to run.
+
+   Always name the source instance. Your linked project is usually where the users are _going_, so the export won't default to it as the source instance. If you don't pass `--instance`, `--app`, `--secret-key`, or an exported `CLERK_SECRET_KEY`, the CLI lists every instance on your account and asks you to pick one. The linked application's instances come last, marked as the likely destination. Listing instances needs `clerk auth login`. Without it, the CLI offers only the instance it resolved, and asks you to confirm it. The CLI can't ask an AI agent, so in agent mode, or with `--yes` or `--json`, the export refuses to run until you name the source instance.
+
+   The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table:
+
+   ```text
+   Field coverage
+     ✓ 87/87 have an email address
+     ✗ 0/87 have a phone number
+     ! 12/87 have a username
+     ! 60/87 have a first name
+     ! 58/87 have a last name
+     ! 74/87 have a password (not exportable — see below)
+   ```
+
+   Pass `-o <path>` to write the file somewhere else. The path has to end in `.json`.
+
+   The last row counts users who _have_ a password in the source instance. None of those digests are in the file, because the API doesn't return them.
+2. ## Import into the destination instance
+
+   Check the export against the destination first. A dry run writes nothing and skips the import's consent, legal acceptance, and reservation questions, so add `--skip-legal-checks` to preview importing users without [legal acceptance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#legal-acceptance), or `--reserve-unverified` to preview reserving [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones):
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <export_run_id> --instance prod --dry-run
+   ```
+
+   Name the destination: the import refuses to write into the instance the export came from. The export recorded its source, so the import needs no `--source`.
+
+   If the checks reject a user, fix the file or instance, or pass `--allow-partial` to import the users that pass. See [check before you import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#check-before-you-import).
+
+   After the checks pass, rerun the same command with `--yes` instead of `--dry-run`, keeping `--instance prod` and other flags. Leave off `--yes` to confirm at a prompt. Use the import run's ID to check its results or undo it. To [continue an interrupted import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#continue-an-interrupted-import), run the same command again.
+
+   If you're going the other way, copying production into development for staging, the checks reject every user past the development instance's user limit. Pass `--allow-partial` to import up to it. The users past the limit aren't created, and the import records them as `skipped`.
+3. ### Keep passwords with a Clerk Dashboard export
+
+   A [user export from the Clerk Dashboard](https://clerk.com/docs/guides/development/migrating/export-from-clerk.md#export-from-the-clerk-dashboard) includes each user's password digest, password hasher, and TOTP secret. The `clerk` source reads that CSV, so importing it keeps your users' passwords:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <path_to_csv> --source clerk --instance prod --dry-run
+   ```
+
+   A file the Dashboard wrote doesn't name its source, so it needs `--source clerk`. When the checks pass, run the same command with `--yes` instead of `--dry-run`.
+4. ## Verify the migration
+
+   1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+      filename: terminal
+
+      ```sh
+      clerk migrate runs <import_run_id>
+      ```
+
+   2. Confirm the users exist in Clerk:
+
+      filename: terminal
+
+      ```sh
+      clerk users list --instance prod
+      ```
+
+   3. Sign in to the destination as a migrated user. If their password wasn't migrated, test the password reset flow and confirm that the reset email reaches the imported address.
+
+## Undo the migration
+
+Preview the users the import created, using the import run's ID:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. Add `--include-signed-in` to authorize those deletions too. Confirming at the interactive prompt also authorizes them.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. See [undo an import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#undo-an-import) for confirmation rules, refusal conditions, and retries.
+
+## Next steps
+
+- [Foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys): Keep referencing your users by the IDs they had before the migration.
+- [How the CLI migrates users](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md): Learn how the CLI checks users, continues an interrupted import, and undoes one.
+- [Account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md): Learn how Clerk links a social sign-in to an imported user.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/development/migrating/cognito.md
 
 ========================================================================
@@ -131351,6 +132242,340 @@ As users successfully sign in to Clerk, their passwords will be re-hashed, and s
 
 ========================================================================
 
+# docs/guides/development/migrating/custom-source.md
+
+========================================================================
+
+# Migrate from another platform
+
+A source maps one platform's export onto Clerk's import schema, and says what it brings across. The [Clerk CLI](https://clerk.com/docs/cli.md) ships seven: `clerk`, `auth0`, `authjs`, `betterauth`, `firebase`, `supabase`, and `workos`. For anything else, write your own and pass it with `--source ./my-platform.ts`. The CLI loads your source file at runtime, without a rebuild.
+
+## Write a source with an AI agent
+
+Clerk's [`clerk-migrate` skill](https://clerk.com/docs/guides/ai/skills.md) can write the source for you. Install Clerk's skills:
+
+filename: terminal
+```sh
+npx skills add clerk/skills
+```
+
+Then give your agent the export file and ask it to write a Clerk migration source for it. The skill asks about the details below, writes the file, and loads it with `clerk migrate sources ./my-platform.ts` to check it.
+
+## Before you write a source
+
+1. **How the platform records verification:** A boolean (`email_verified: true`), a nullable timestamp (`confirmed_at: "2024-06-29T…"`), or not at all. Clerk creates primary identifiers as verified, so route any address the platform never confirmed to `unverifiedEmailAddresses` instead of `email`. See [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones) for how the import creates them.
+2. **The password hash algorithm:** Clerk verifies each hash as-is, so `passwordHasher` must match that algorithm. Get the accepted values from `password_hasher` in the [`CreateUser` Backend API reference](https://clerk.com/docs/reference/backend-api/tag/users/POST/users). The CLI rejects unsupported `passwordHasher` values before importing users and lists the accepted values in the error. It also rejects a password whose shape doesn't match its hasher, such as a bcrypt digest with a cost above 15.
+3. **The export's shape:** If the export nests the user array or omits CSV headers, use `preTransform` to extract arrays such as `{ "records": [...] }` or supply the headers.
+
+## Write the file
+
+Create the source file in your project and export a source definition. It can import your project's files, but it can't import from the CLI.
+
+The CLI reads `--source` as a path when it starts with `./`, `../`, or `/`, or ends in `.ts`, `.js`, or `.mjs`, and resolves it from the current directory.
+
+filename: my-platform.ts
+```ts
+export default {
+  key: 'myplatform',
+  label: 'My Platform',
+  description: "Exports from My Platform's admin console.",
+  transformer: {
+    account_ref: 'userId',
+    contact_email: 'email',
+    email_ok: 'emailVerified',
+    given: 'firstName',
+    family: 'lastName',
+    pw_bcrypt: 'password',
+  },
+  carries: {
+    passwords: { level: 'yes', note: 'bcrypt hashes from the pw_bcrypt column.' },
+    mfa: { level: 'no', note: 'Not exported.' },
+    metadata: { level: 'no', note: 'Not exported.' },
+  },
+  defaults: { passwordHasher: 'bcrypt' },
+  postTransform: (user) => {
+    // This platform records verification as a boolean. An address it never
+    // confirmed must not become a verified primary identifier. A CSV writes
+    // it as a string, such as 'TRUE' or '1'.
+    const verified = ['true', '1', 'yes', 'y', 't'].includes(
+      String(user.emailVerified).trim().toLowerCase(),
+    )
+    if (!verified) {
+      user.unverifiedEmailAddresses = user.email
+      delete user.email
+    }
+    delete user.emailVerified
+  },
+}
+```
+
+TypeScript works, including `interface`, `satisfies`, and `as const`. Plain `.js` works too.
+
+| Key             | Required | Description                                                                                                                    |
+| --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `key`           | yes      | Identifies the source. Must not collide with a built-in                                                                        |
+| `label`         | yes      | Shown by `clerk migrate sources`                                                                                               |
+| `description`   | no       | Shown alongside the label. Defaults to `Custom source`                                                                         |
+| `transformer`   | yes      | The field map: source field name → Clerk schema field name                                                                     |
+| `carries`       | yes      | What the source brings across: `{ passwords, mfa, metadata }`, each `{ level: 'yes' | 'no' | 'partial', note }`              |
+| `caveats`       | no       | An array of strings that `clerk migrate sources` lists under the source                                                        |
+| `defaults`      | no       | Default values for each row before field mapping. Values in the row override these defaults                                    |
+| `preTransform`  | no       | `(filePath, fileType) => { filePath, data?, csvHeaders? }`, can be async, runs before mapping                                  |
+| `postTransform` | no       | `(user, context) => void`, mutates a user after mapping. Sees unmapped columns under their original names. Must be synchronous |
+
+### Map a field to `userId`
+
+A source field must map to `userId`. It becomes the Clerk user's `external_id`, which is how a re-run of the import recognizes users it already created. Without it the import would create every user with no `external_id`, so the CLI refuses to load a source that doesn't map one.
+
+### Unwrap a nested export
+
+`preTransform` runs before field mapping and can hand back the users it found:
+
+filename: my-platform.ts
+```ts
+export default {
+  // …key, label and field map as above…
+  preTransform: (filePath, fileType) => {
+    if (fileType === 'application/json') {
+      const parsed = JSON.parse(require('node:fs').readFileSync(filePath, 'utf-8'))
+      return { filePath, data: Array.isArray(parsed) ? parsed : parsed.records }
+    }
+    return { filePath }
+  },
+}
+```
+
+For a CSV with no header row, return the column names as `csvHeaders`, for example `{ filePath, csvHeaders: ['id', 'email', 'name'] }`. Otherwise the parser reads your first user as the column names.
+
+`preTransform` doesn't run on a file written by `clerk migrate export`.
+
+## Schema fields
+
+The CLI validates each user against this schema before it sends any requests. It drops fields outside the schema and lists them under `Clerk won't store`. Use the field names below. Every user needs `userId` (`string`).
+
+### Identifiers
+
+At least one must be present, or the import's checks reject the user. Each email and phone field accepts a single value or an array.
+
+| Field                      | Type                 | Description                        |
+| -------------------------- | -------------------- | ---------------------------------- |
+| `email`                    | `string | string[]` | Primary verified email address(es) |
+| `emailAddresses`           | `string | string[]` | Additional verified emails         |
+| `unverifiedEmailAddresses` | `string | string[]` | Unverified emails                  |
+| `phone`                    | `string | string[]` | Primary verified phone number(s)   |
+| `phoneNumbers`             | `string | string[]` | Additional verified phones         |
+| `unverifiedPhoneNumbers`   | `string | string[]` | Unverified phones                  |
+| `username`                 | `string`             | Username                           |
+
+### Profile, password, and two-factor authentication (2FA)
+
+| Field                | Type       | Description                                  |
+| -------------------- | ---------- | -------------------------------------------- |
+| `firstName`          | `string`   | First name                                   |
+| `lastName`           | `string`   | Last name                                    |
+| `password`           | `string`   | The hashed password from the source platform |
+| `passwordHasher`     | `enum`     | Required whenever `password` is set          |
+| `totpSecret`         | `string`   | Time-based one-time password (TOTP) secret   |
+| `backupCodesEnabled` | `boolean`  | Whether backup codes are enabled             |
+| `backupCodes`        | `string[]` | Backup codes                                 |
+
+### Metadata
+
+`unsafeMetadata` is readable _and writable_ by the client, so never put anything you trust there. `publicMetadata` is client-readable and server-writable. `privateMetadata` is server-side only.
+
+### Account state
+
+The account state fields are `createdAt`, `legalAcceptedAt`, `banned`, `bypassClientTrust`, `createOrganizationEnabled`, `createOrganizationsLimit`, `deleteSelfEnabled`, `skipLegalChecks`, `skipPasswordChecks`. Map `createdAt` if the source has an original signup date. Without it, a migrated user's creation date is the day of the import. If a ban has an end date, also set `banEndsAt` so the checks warn you that the ban won't expire in Clerk.
+
+### Leave a user out
+
+Set `skipReason` to a string in `postTransform`. The import records that user as `skipped` with your reason and continues without requiring `--allow-partial`. Built-in sources use it for soft-deleted users, anonymous users, and users with no email or phone.
+
+### Drop a password
+
+If your source drops a hash it can't use, set `passwordDropped: true` on that user, and the checks count it in their warning about passwords Clerk can't verify.
+
+## Check your source
+
+`clerk migrate sources` loads and validates your file without touching any data, and shows where each field lands:
+
+filename: terminal
+```sh
+clerk migrate sources ./my-platform.ts
+```
+
+```text
+myplatform  My Platform (custom — ./my-platform.ts)
+Exports from My Platform's admin console.
+
+What comes across
+  Passwords yes
+    bcrypt hashes from the pw_bcrypt column.
+  MFA       no
+    Not exported.
+  Metadata  no
+    Not exported.
+
+Where each field lands
+  account_ref    → userId
+  contact_email  → email
+  email_ok       → emailVerified  not a Clerk field: Clerk won't store it unless postTransform moves it
+  given          → firstName
+  family         → lastName
+  pw_bcrypt      → password
+  passwordHasher is always "bcrypt"
+
+Social sign-ins are not copied. Enable the same providers in Clerk, and a user
+who signs in with one is linked to their imported account by verified email. See
+https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking
+```
+
+The example uses `emailVerified` as an intermediate value and removes it in `postTransform`.
+
+The CLI checks your file's shape before using it, and names the specific problem. The last four messages start with `<path> is not a valid source:`.
+
+| Problem                            | What you're told                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Path doesn't exist                 | `No source file at /abs/path.ts.`                                                                          |
+| No default export, but a named one | ``has no default export. Found named export `myPlatform` — did you mean `export default`?``                |
+| Doesn't parse                      | `Could not load ./f.ts:` followed by the parser's error, such as `Expected identifier but found ","`       |
+| Nothing maps to `userId`           | ``no source field maps to `userId`. Every user needs one — it becomes the Clerk user's external_id``       |
+| No `carries`                       | `` `carries` must say what the source brings across: { passwords, mfa, metadata }, each { level, note } `` |
+| `key` clashes with a built-in      | `` `key` is "clerk", which is already a built-in source. Choose another key ``                             |
+| A hook isn't a function            | `` `postTransform` must be a function when present ``                                                      |
+
+## Run the migration
+
+Install the [Clerk CLI](https://clerk.com/docs/cli.md), sign in, and link the project directory you'll run the migration from to the Clerk application you're importing into:
+
+filename: terminal
+```sh
+npm install -g clerk
+clerk auth login
+clerk link
+```
+
+To skip `clerk auth login` and `clerk link`, set `CLERK_SECRET_KEY` to the Secret Key of the instance you're importing into, or pass it with `--secret-key`.
+
+To skip the global install, replace `clerk` with `npx clerk@latest` in each command. To update an existing install, run `clerk update`.
+
+`import` and `undo` target the linked application's development instance by default. Pass `--instance prod` or a full instance ID to choose another. With a Secret Key, the key picks the instance, so pass the production instance's key to import into production. For other ways to pick the instance and Secret Key, see [choose the destination instance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#choose-the-destination-instance).
+
+The CLI stores each run in `.clerk/migrate/<run_id>/` and adds `.clerk/` to `.gitignore`. To store runs elsewhere, see [command behavior](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#command-behavior).
+
+> New development instances have a [limit of 100 users](https://clerk.com/docs/guides/development/managing-environments.md). Production instances have no user limit. Before creating users, the import checks a development instance's count against its limit and rejects the users past it. To rehearse with a larger export, import into development with `--allow-partial`, check the result, undo the run, then import everyone into production. See [instance user limits](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#instance-user-limits) for the commands, overrides, and fallback behavior.
+
+Check the file against your Clerk instance first. `--dry-run` runs every check and writes nothing:
+
+filename: terminal
+```sh
+clerk migrate import users.json --source ./my-platform.ts --dry-run
+```
+
+Review the `Clerk won't store` warning for fields your mapping produces outside the import schema.
+
+Read the checks closely on a first custom migration. See [check before you import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#check-before-you-import) for the full list.
+
+When the checks pass, rerun your dry-run command with `--yes` instead of `--dry-run`, keeping the input and all other flags.
+
+The run records your source's key and a hash of the source file. After you edit the source, the CLI refuses to continue the earlier run and identifies it. To reimport the whole export with the edited source, undo the earlier run first. `--new-run` starts a new run without undoing, but the checks reject every user the earlier run created as already in the instance, so the import stops unless you pass `--allow-partial`. The hash covers only the source file, so after you edit a helper file it imports, undo the earlier run the same way.
+
+Use the import run's ID to check its results or undo it.
+
+## Verify the migration
+
+1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate runs <import_run_id>
+   ```
+
+2. Confirm the users exist, and that `external_id` is populated. The table view doesn't show `external_id`, so ask for JSON:
+
+   filename: terminal
+
+   ```sh
+   clerk users list --json
+   ```
+
+3. Sign in as a migrated user. If you mapped a password, only a sign-in confirms you named the right hasher.
+
+## Undo the migration
+
+Preview the users the import created, using the import run's ID:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. Add `--include-signed-in` to authorize those deletions too. Confirming at the interactive prompt also authorizes them.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. See [undo an import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#undo-an-import) for confirmation rules, refusal conditions, and retries.
+
+## Next steps
+
+- [Foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys): Keep referencing your users by the IDs they had before the migration.
+- [How the CLI migrates users](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md): Learn how the CLI checks users, continues an interrupted import, and undoes one.
+- [Account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md): Learn how Clerk links a social sign-in to an imported user.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/development/migrating/export-from-clerk.md
+
+========================================================================
+
+# Export your users from Clerk
+
+Export your users to move them to another Clerk instance or platform, or to keep a backup. Only the Clerk Dashboard export includes password digests and time-based one-time password (TOTP) secrets, and only the CLI and Backend API exports include metadata. No export includes backup codes. See [what migrates between Clerk instances](https://clerk.com/docs/guides/development/migrating/clerk-to-clerk.md#what-migrates). There are three ways to export:
+
+- [Export from the Clerk Dashboard](#export-from-the-clerk-dashboard)
+- [Export with the Clerk CLI](#export-with-the-clerk-cli)
+- [Export with the Backend API](#export-with-the-backend-api)
+
+## Export from the Clerk Dashboard
+
+Workspace admins, and anyone in a [personal workspace](https://clerk.com/docs/guides/dashboard/overview.md#workspaces), can export a CSV of their application's users that _includes the users' password digests_. The Dashboard also keeps a history of exports and downloads.
+
+To export your users' data:
+
+1. In the Clerk Dashboard, navigate to the instance's [**Settings**](https://dashboard.clerk.com/~/instance-settings).
+2. In the **User exports** section, select **Export users**.
+3. In the export history, select **Download** on the new entry.
+
+To import this CSV into another Clerk instance, run `clerk migrate import <path_to_csv> --source clerk`. It keeps passwords and time-based one-time password (TOTP) secrets. See [Migrate between Clerk instances](https://clerk.com/docs/guides/development/migrating/clerk-to-clerk.md).
+
+## Export with the Clerk CLI
+
+To export your users with the [Clerk CLI](https://clerk.com/docs/cli.md), run `clerk migrate export clerk`. It pages through the Backend API for you, stays within the rate limits, and saves your users as a JSON file, including public, private, and unsafe metadata, bans, and legal acceptance. It can't include password digests, because the Backend API doesn't return them. See [Migrate between Clerk instances](https://clerk.com/docs/guides/development/migrating/clerk-to-clerk.md#export-from-the-source-instance).
+
+## Export with the Backend API
+
+To get users in your own code, use the [`GetUserList`](https://clerk.com/docs/reference/backend-api/tag/users/GET/users) Backend API endpoint, or the [`getUserList()`](https://clerk.com/docs/reference/backend/user/get-user-list.md) method, which wraps it. Each request returns up to 500 users. To list every user with the endpoint, set `limit` to an integer from 1 to 500, set `order_by` to `created_at` so users who sign up during the export are included, and omit `offset`. Pass the `id` of the last user on each page as `starting_after`, and keep every other parameter the same across requests. Stop when a page returns fewer users than your `limit`. If you use `getUserList()`, pass the ID as `startingAfter`. See [Retrieve every user](https://clerk.com/docs/reference/backend/user/get-user-list.md#retrieve-every-user) for an example. Every request counts toward the [Backend API rate limits](https://clerk.com/docs/guides/how-clerk-works/system-limits.md#backend-api-requests).
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/development/migrating/firebase.md
 
 ========================================================================
@@ -131511,6 +132736,143 @@ Migrating your user base from Firebase to Clerk is a 2-part process that can be 
 
 ========================================================================
 
+# docs/guides/development/migrating/how-the-cli-migrates-users.md
+
+========================================================================
+
+# How the CLI migrates users
+
+`clerk migrate` checks every user before it writes, records each run, and can continue or undo an import. `clerk migrate <command> --help` lists the flags, and the sections below explain the behavior behind them. For the steps of a migration, start with the [overview](https://clerk.com/docs/guides/development/migrating/overview.md) or your platform's guide.
+
+## Command behavior
+
+These rules cover when each `clerk migrate` command writes and where it stores its runs.
+
+- `import` and `undo` write only after you answer yes at the prompt or pass `--yes`. In agent, non-interactive, or `--json` runs without `--yes`, they print a preview and the exact command to run, then exit with code `2`.
+- `--dry-run` checks against the real instance and writes nothing. It exits with code `2` when the checks would refuse the import it previews. It doesn't ask the import's consent, legal acceptance, or reservation questions, so pass any answer you'd give as a flag, such as `--skip-legal-checks` or `--reserve-unverified`. A Firebase import without its hash parameters still asks for them in a terminal.
+- Each export, import, and undo is a run, stored in `.clerk/migrate/<run_id>/` at your project root. The CLI adds `.clerk/` to `.gitignore` for you, and `clerk migrate runs` lists the runs. Runs hold your users' data. To store them elsewhere, pass `--runs-dir <path>` or set `CLERK_MIGRATE_DIR`. Pass the same location to later commands and exclude it from Git. A dry run, or a command that stops for your consent, writes no run.
+- `import` and `undo` print their target instance, and where the key came from, before they check or write anything.
+- Every command accepts `--json`, which also turns off prompts.
+
+Once the import starts creating users, a failed creation request doesn't stop it unless Clerk reports that the instance hit its user limit. The CLI records each user's outcome and exits with code `1` if any user failed.
+
+## Choose the destination instance
+
+With `--app` or a linked project, `import` and `undo` target development by default. Pass `--instance prod` or a full instance ID to choose another instance.
+
+`clerk migrate import` and `clerk migrate undo` resolve their Secret Key in this order:
+
+1. `--secret-key <secret_key>`
+2. `--app <application_id>`
+3. `CLERK_SECRET_KEY` in the environment
+4. In a directory that isn't linked, a Secret Key in the project's `.env` or `.env.local`, or an accountless application's key file
+5. The linked project
+
+With `--secret-key` or `CLERK_SECRET_KEY`, `--instance` must match the key's instance. With a key read from a file, omit `--instance`.
+
+In a terminal, the import signs you in and links the directory if you haven't yet. An agent, non-interactive, or `--json` run gets an error naming the missing step instead.
+
+## Check before you import
+
+Before it writes anything, the import checks every user against the destination instance's live settings. It rejects users that:
+
+- Fail validation, or repeat an earlier user in the file
+- Lack an identifier, a name, or a legal acceptance the instance requires
+- Have a username the instance's username rules refuse
+- Have only emails Clerk refuses, such as a malformed address or a `.local` domain, and no other identifier the instance accepts
+- Have a malformed password hash, or a time-based one-time password (TOTP) secret or backup codes the instance has turned off
+- Have no way to sign in, such as a user with no password when password is the instance's only sign-in method, or a Supabase user whose only social providers aren't enabled in Clerk
+- Already exist in the instance, or would take it past its [user limit](#instance-user-limits)
+
+Any rejected user stops the import. Fix the file or the instance and run it again, or pass `--allow-partial` to import the users that pass and record the rest as `skipped`. The import doesn't create skipped users. `clerk migrate runs <run_id>` lists each one and why. When an instance setting is the problem, the checks print the `clerk config patch` command that changes it.
+
+The source can also mark users to skip: soft-deleted or anonymous Supabase users, anonymous Better Auth users, and Firebase users with neither email nor phone, including anonymous users. The import records them as `skipped` and continues without requiring `--allow-partial`.
+
+By default, the import creates a user without a password when the export has none, and the user resets their password or signs in another way. Pass `--require-password` to leave them out instead. The import records them as `skipped`. To import them later, run the same import without the flag.
+
+## Instance user limits
+
+Development instances have a limit of 100 users, which Clerk can raise. Production instances have no user limit. Before it creates anyone, the import reads the instance's limit from Clerk's API and checks your file against it. If the API doesn't report a limit, a development import falls back to `CLERK_MIGRATE_DEV_USER_LIMIT`, or 100 if it isn't set, and a production import skips the check.
+
+The checks reject the users past the limit, so a larger import into development stops unless you pass `--allow-partial`. With it, the import creates the users that pass the checks, up to the limit, and records the rest as `skipped`. To rehearse a migration this way, check the result with `clerk migrate runs <import_run_id>`, undo it with `clerk migrate undo <import_run_id> --yes`, then run the import again into production: with `--instance prod` if you signed in and linked your project, or with the production instance's Secret Key (`CLERK_SECRET_KEY` or `--secret-key`) if you're using a key.
+
+## Legal acceptance
+
+Pass `--skip-legal-checks` to import users with no legal acceptance on record into an instance that requires it. An interactive import without `--yes` asks instead, and the default answer is no. Clerk doesn't ask users imported without legal acceptance to accept your legal documents when they sign in. Their `legal_accepted_at` stays empty until you set it, so collect consent in your own app if you need it.
+
+## Unverified emails and phones
+
+Clerk creates a user's primary email and phone as verified, so an address the platform never confirmed doesn't go on the user as primary. By default, the import attaches it as unverified after it creates the user. The user can't sign in with an unverified address, and another user can claim it by verifying it first. Clerk doesn't link a social sign-in to an unverified address either, so that sign-in creates a separate user. Because the import attaches it afterward, an unverified email doesn't satisfy an instance that requires an email, and the checks reject a user whose only email is unverified. The same applies to phones.
+
+Pass `--reserve-unverified` to reserve those addresses instead. A reserved address is still unverified, but the user can sign in with it, it's locked to that user, and it becomes verified the first time they sign in with a code or link sent to it. Reserved addresses satisfy a required email or phone, and a social sign-in can link to them. The CLI includes reserved addresses in the user creation request, so if another user already holds one, Clerk rejects that request. Without the flag, if another user holds an unverified address, only that address fails to attach, after Clerk creates the user. It's opt-in because it lets a user sign in with an address nobody proved they own.
+
+An interactive import without `--yes` asks whether to reserve them when the file has any. The default answer is no. `--yes`, `--dry-run`, `--json`, agent, and non-interactive runs never ask, and keep addresses unverified unless you pass the flag. A run remembers its choice: continuing it creates the remaining users the same way without asking, and refuses `--reserve-unverified` if the run kept addresses unverified. Pass `--new-run` to change it.
+
+## Continue an interrupted import
+
+To continue an interrupted import, run the same import again with the same file, source, and destination instance. For a partial or interrupted run, the CLI retries users it hasn't imported. For a completed run, it reports that the file is already imported. If you undid the run, the CLI starts a new import. Pass `--new-run` to start a new run regardless. A new run still rejects users already in the instance, including users an earlier run created, so undo that run to import them again.
+
+The import refuses with code `2`, and imports nothing, when:
+
+- An undo of the earlier run never finished.
+- You previously imported the same file into this instance with a different source or an earlier version of your custom source, and haven't undone that import.
+- Another process is importing the same file into the same instance.
+
+Every user the import creates has a `clerkMigrateRun` key in its `privateMetadata`, set to the run ID, and an `external_id` set to the user's ID on the platform. A creation request that's interrupted, or that ends in a network or server error, leaves the CLI unsure whether Clerk created the user. The CLI then uses that key to find the user when you continue or undo the run. Leave it in place until you're sure you won't continue or undo the import.
+
+## Undo an import
+
+`clerk migrate undo` deletes the users one import run created: every Clerk ID the run recorded, plus any user with the run's `clerkMigrateRun` key whose creation the CLI couldn't confirm. The undo touches nothing else in the instance.
+
+Preview the deletions with the import run's ID. The preview counts the users it would delete, and how many of them have signed in since the import:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. If the preview counts any, the command exits with code `2` and deletes nothing. Add `--include-signed-in` to delete them too. Confirming at the interactive prompt also authorizes those deletions.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. The undo refuses, and deletes nothing, when:
+
+- Your key belongs to a different instance from the one the run imported into, or Clerk can't confirm which instance it belongs to.
+- The run isn't an import, or it's already undone.
+- The import is still running in another process.
+- The run, or an undo of it, changed while the command waited for your answer.
+- Someone signed in after the preview, and you didn't pass `--include-signed-in`.
+
+If some deletions fail, the command exits with code `1`. Run it again to retry them, or to finish an interrupted undo.
+
+## Tune the request rate
+
+The import sends requests at your instance's [Backend API rate limit](https://clerk.com/docs/guides/how-clerk-works/system-limits.md#backend-api-requests): 100 per second for a production instance and 10 for a development instance. If Clerk has raised your instance's limit, set `CLERK_MIGRATE_RATE_LIMIT` to the new limit in requests per second. For example, if your production instance's limit is 2,000 requests per 10 seconds, set it to `200`. The import keeps enough requests in flight to use about 95% of the rate limit: 9 at the production default, and 19 at `200`. Set `CLERK_MIGRATE_CONCURRENCY_LIMIT` only if the import runs slower than your rate limit allows, and raise it in small steps. When Clerk rate limits a request, the import waits and retries it up to 5 times. A `CLERK_MIGRATE_CONCURRENCY_LIMIT` set too high slows the import down, and a request still rate limited after the fifth retry fails, so the import records that user as failed.
+
+## Exit codes
+
+Every `clerk migrate` command exits with one of these codes:
+
+| Code  | Meaning                                                                                                                                                                           |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Success, including skipped users and a prompt you declined                                                                                                                        |
+| `1`   | Some users failed or the command hit an error                                                                                                                                     |
+| `2`   | The command refuses to go ahead, for example because of invalid flags, rejected users without `--allow-partial`, missing consent, or a `--dry-run` that previews a refused import |
+| `130` | You pressed `Ctrl + C` during an import or undo, leaving the run interrupted                                                                                                      |
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/development/migrating/overview.md
 
 ========================================================================
@@ -131613,6 +132975,250 @@ You can programmatically retrieve a list of your user's and their information by
 
 ========================================================================
 
+# docs/guides/development/migrating/plan-your-migration.md
+
+========================================================================
+
+# Plan your migration
+
+Before you move any users, decide how they move: all at once, or over time while both systems run. Then decide how your app references users after the cutover, since their Clerk IDs differ from the ones your database stores today.
+
+## Export and import considerations
+
+Most migrations export every user from the current platform and import them in one pass, which is what [`clerk migrate`](https://clerk.com/docs/guides/development/migrating/overview.md) does. An export is a snapshot, so your data can be out of sync by the time you import it. To narrow the gap, script the export and import to run as close together as possible, or schedule downtime or a maintenance window. Consider Clerk's [Backend API rate limits](https://clerk.com/docs/guides/how-clerk-works/system-limits.md#backend-api-requests) when you plan a time-sensitive migration.
+
+Clerk manages your users' sessions. Switching to Clerk will likely end sessions your previous system started, unless your architecture can carry them over.
+
+## Trickle migration considerations
+
+In a trickle migration, both systems run side by side while users move to Clerk. When the move is done, Clerk becomes your system of record for users and sessions. Spreading the move out gives you more control than a single coordinated cutover. You build the trickle yourself: create each user with the [`CreateUser`](https://clerk.com/docs/reference/backend-api/tag/users/POST/users) Backend API endpoint as they move, and pass each password digest with the `password_hasher` that generated it. For some hashing algorithms, Clerk upgrades the hash to bcrypt on the user's first password sign-in. `CreateUser` counts toward the [Backend API rate limits](https://clerk.com/docs/guides/how-clerk-works/system-limits.md#backend-api-requests).
+
+Running both systems costs more while the migration lasts. You may pay for your current platform and Clerk at the same time, and you keep the two systems in sync. Clerk charges by Monthly Retained Users (MRUs), not by the total number of users in your user table. The Hobby plan has a limit of 50,000 MRUs per application. Past that, you'll need the Pro plan. See [pricing](https://clerk.com/pricing) for how Clerk charges.
+
+Some applications run a trickle migration for a few weeks, and others for months. Base the length on those costs, your app's complexity, and the number of active users you expect during the window. Users who don't sign in during that window still need to be imported, typically by [exporting and importing](https://clerk.com/docs/guides/development/migrating/overview.md) them with `clerk migrate`. The import rejects users who already exist in the instance, so pass `--allow-partial` to skip the ones the trickle moved. `clerk migrate runs <run_id>` lists them. By then fewer users remain, so that import carries less coordination and less risk of data drifting out of sync.
+
+## Foreign keys
+
+To keep referencing users by their previous IDs, store those IDs in `external_id`. `clerk migrate` does this for you. Customize the session token so its `userId` claim is the `external_id` when one exists, and falls back to the Clerk user ID for new users who don't have one. In the Clerk Dashboard, open the [**Sessions**](https://dashboard.clerk.com/~/sessions) page. Under **Customize session token**, in the **Claims** editor, enter the following JSON and select **Save**. If you've already customized your session token, merge this with your existing claims.
+
+```json
+{
+  "userId": "{{user.external_id || user.id}}"
+}
+```
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/development/migrating/supabase.md
+
+========================================================================
+
+# Migrate from Supabase
+
+The [Clerk CLI](https://clerk.com/docs/cli.md) exports your users from the `auth.users` table in your Supabase Postgres database with `clerk migrate export supabase`, then creates them in Clerk with `clerk migrate import`.
+
+The export reads the database, not Supabase's Admin API, because `encrypted_password` exists only in the table. The password digests come across, so your users keep the passwords they already have.
+
+## Migrate with an AI agent
+
+If you work with an AI coding agent, the [`clerk-migrate` skill](https://clerk.com/docs/guides/ai/skills.md) can run your migration for you with the Clerk CLI. Install Clerk's skills:
+
+filename: terminal
+```sh
+npx skills add clerk/skills
+```
+
+Then ask your agent to migrate your users to Clerk. The skill exports your users, runs a dry run against your instance, and shows you what it found. It imports only after you approve.
+
+## What you need
+
+Install the [Clerk CLI](https://clerk.com/docs/cli.md), sign in, and link the project directory you'll run the migration from to the Clerk application you're importing into:
+
+filename: terminal
+```sh
+npm install -g clerk
+clerk auth login
+clerk link
+```
+
+To skip `clerk auth login` and `clerk link`, set `CLERK_SECRET_KEY` to the Secret Key of the instance you're importing into, or pass it with `--secret-key`.
+
+To skip the global install, replace `clerk` with `npx clerk@latest` in each command. To update an existing install, run `clerk update`.
+
+`import` and `undo` target the linked application's development instance by default. Pass `--instance prod` or a full instance ID to choose another. With a Secret Key, the key picks the instance, so pass the production instance's key to import into production. For other ways to pick the instance and Secret Key, see [choose the destination instance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#choose-the-destination-instance).
+
+The CLI stores each run in `.clerk/migrate/<run_id>/` and adds `.clerk/` to `.gitignore`. To store runs elsewhere, see [command behavior](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#command-behavior).
+
+> New development instances have a [limit of 100 users](https://clerk.com/docs/guides/development/managing-environments.md). Production instances have no user limit. Before creating users, the import checks a development instance's count against its limit and rejects the users past it. To rehearse with a larger export, import into development with `--allow-partial`, check the result, undo the run, then import everyone into production. See [instance user limits](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#instance-user-limits) for the commands, overrides, and fallback behavior.
+
+### A connection string for your Supabase database
+
+1. In the [Supabase dashboard](https://supabase.com/dashboard), open your project and select **Connect**.
+2. Copy the **Session pooler** connection string.
+3. Substitute your database password into it.
+
+> Use the pooler string. Supabase's direct connections are IPv6-only unless you've bought the IPv4 add-on, so a direct string typically fails to connect from a laptop or a build server.
+
+Connect as the `postgres` role. An application role usually can't read the `auth` schema, and the export needs to.
+
+## What migrates
+
+- **Supported password hashes:** Supabase hashes with bcrypt by default, and accepts argon2 hashes from its own imports, so the `supabase` source detects the hasher per user: `bcrypt`, `argon2id`, or `argon2i`. The source omits a hash Clerk can't verify, such as one from another hasher or a bcrypt hash with a cost above 15, and the checks warn that the user will import without a password.
+- **Unverified emails and phones:** They stay unverified by default. Supabase records verification as a timestamp that stays null until the user confirms. The import attaches an email with no `email_confirmed_at` as unverified and keeps it off the primary fields. The same applies to `phone_confirmed_at`. The checks reject a user whose only email is unverified when your instance requires an email. To reserve those unverified addresses instead, see [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones).
+- **Names from metadata:** `auth.users` has no name columns. The name lives in `raw_user_meta_data` under whichever key the provider used. The source uses `first_name` and `last_name` as they are. When there's no first name, the `supabase` source splits `display_name`, `full_name`, or `name`, in that order, into first and last name.
+- **Discord names:** The source removes a trailing `#` and digits from names such as `name#0` because Clerk interprets that suffix as a URL.
+- **Phone numbers:** Supabase stores phone numbers in [E.164](https://www.itu.int/rec/T-REC-E.164/en), the international telephone numbering standard, without the leading `+`. The source adds the `+` Clerk requires.
+- **Active bans:** The import bans a user whose `banned_until` is still in the future. Clerk's bans have no end date, so a temporary ban stays until you lift it in Clerk, and the checks warn you about it.
+- **Supabase IDs:** Each user's `id` becomes the Clerk user's `external_id`, which is how a re-run recognizes the users it already created. To keep referencing it in your app, see [foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys).
+- **User metadata:** `raw_user_meta_data` becomes `unsafeMetadata`. Your users could edit it in Supabase, and they can still edit it in Clerk. Don't trust it on the server.
+- **Signup dates:** The import keeps the date from `created_at`.
+
+## What doesn't migrate
+
+- **Multi-factor authentication (MFA) enrollments:** Users must enroll again in Clerk.
+- **App metadata:** The import omits `raw_app_meta_data`.
+- **Social accounts:** Enable the same providers on the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections) page in the Clerk Dashboard. When a user signs in with one, Clerk links it to their imported account by verified email address. Clerk doesn't link to an address the import attached as unverified, so that sign-in creates a separate user. To link those users, import with `--reserve-unverified`. If you reserve the address and the provider doesn't confirm it, Clerk asks the user to verify it before linking. See [account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md).
+
+1. ## Export your users from Supabase
+
+   Run the export, and enter your connection string, `postgresql://postgres.<project_ref>:<password>@<pooler_host>:5432/postgres`, when the CLI asks:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export supabase
+   ```
+
+   Without `--db-url`, the CLI reads `SUPABASE_DB_URL`, then prompts for it. The prompt masks what you type, and a value entered at a prompt stays out of your shell history. If the database rejects the connection string, the prompt explains why and asks again. With `--yes`, `--json`, in an agent run, or without a terminal, the export doesn't prompt, and fails if the connection string is missing or rejected.
+
+   The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table:
+
+   ```text
+   Field coverage
+     ✓ 412/412 have an email address
+     ! 388/412 have a confirmed email
+     ! 341/412 have a password hash
+     ✗ 0/412 have a phone number
+     ! 260/412 have a first name
+     ! 120/412 have a last name
+   ```
+
+   Pass `-o <path>` to write the file somewhere else. The path has to end in `.json`.
+
+   If the password hash row is far below the user count, most of your users signed up through a social provider rather than with a password. Before importing, review the [social provider requirements](#users-whose-only-social-provider-is-disabled-in-clerk).
+2. ### If the connection fails
+
+   The CLI adds troubleshooting guidance below the database error:
+
+   | What you see                            | What to check                                                                                                   |
+   | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+   | Could not reach the database            | The host and port. Use the pooler connection string, or enable the IPv4 add-on under **Settings** > **Add-Ons** |
+   | The database rejected those credentials | The user and password in the connection string                                                                  |
+   | The `auth.users` table was not readable | That Supabase Auth is enabled, and that you're connecting as `postgres` rather than an application role         |
+
+   A password containing characters such as `@`, `#`, or `/` usually doesn't need URL-encoding: the CLI encodes a password it can't otherwise parse. If the connection still fails, URL-encode the password. Connection strings are redacted in every error message, including when the password itself contains an unencoded `@`.
+3. ### Import an `auth.users` file you already have
+
+   The `supabase` source also reads a JSON or CSV export of `auth.users` that you made yourself, such as from the SQL editor. A file you wrote doesn't name its source, so pass `--source supabase`:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <path> --source supabase --dry-run
+   ```
+
+   Include `encrypted_password` to keep passwords, and `raw_app_meta_data` for the [social provider check](#users-whose-only-social-provider-is-disabled-in-clerk). Without `raw_app_meta_data`, that check doesn't run.
+4. ## Import your users into Clerk
+5. ### Soft-deleted and anonymous users
+
+   The source skips soft-deleted (`deleted_at`) and anonymous (`is_anonymous`) users. The import records them as `skipped` and continues without requiring `--allow-partial`.
+6. ### Users whose only social provider is disabled in Clerk
+
+   If Discord is disabled in Clerk, a user who signed in only with Discord needs another enabled sign-in method. The checks reject users who have none.
+
+   The checks read each user's `raw_app_meta_data.providers` and compare it against the social providers your destination instance has enabled. A user passes if any of these is true:
+
+   - One of their providers is enabled in Clerk, or is Supabase's own `email` or `phone` provider.
+   - They have a verified email and the instance signs in by email code or email link, or a verified phone and the instance signs in by SMS code. An unverified email or phone counts only if you [reserve it](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones) with `--reserve-unverified` or answer yes to the reservation prompt. A dry run doesn't ask, so it counts them only when you pass the flag. An email Clerk refuses, such as one with a `.local` domain, doesn't count.
+   - Supabase recorded no providers for them.
+
+   The checks reject everyone else, naming each provider as either "not enabled in Clerk" or "not offered by Clerk". Enable the missing [social connections](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/overview.md) in Clerk and run the checks again. Providers Clerk doesn't offer can't be enabled, so to leave those users behind, pass `--allow-partial`. The import records them as `skipped`.
+
+   The CLI still warns about providers that are disabled or unavailable in Clerk, even when their users have another valid sign-in method.
+
+   Check the export against your Clerk instance first. A dry run writes nothing and skips the import's consent, legal acceptance, and reservation questions, so add `--skip-legal-checks` to preview importing users without [legal acceptance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#legal-acceptance), or `--reserve-unverified` to preview reserving [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones):
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <export_run_id> --dry-run
+   ```
+
+   The export recorded its source, so the import needs no `--source`. If the checks reject a user, fix the file or instance, or pass `--allow-partial` to import the users that pass. See [check before you import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#check-before-you-import).
+
+   After the checks pass, rerun the same command with `--yes` instead of `--dry-run`, keeping the input and other flags. Leave off `--yes` to confirm at a prompt.
+
+   Use the import run's ID to check its results or undo it. To [continue an interrupted import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#continue-an-interrupted-import), run the same command again.
+7. ## Verify the migration
+
+   1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+      filename: terminal
+
+      ```sh
+      clerk migrate runs <import_run_id>
+      ```
+
+   2. Confirm the users exist in Clerk:
+
+      filename: terminal
+
+      ```sh
+      clerk users list
+      ```
+
+   3. Sign in as one of them with their Supabase password. Only a sign-in confirms the digests came across intact.
+
+## Undo the migration
+
+Preview the users the import created, using the import run's ID:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. Add `--include-signed-in` to authorize those deletions too. Confirming at the interactive prompt also authorizes them.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. See [undo an import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#undo-an-import) for confirmation rules, refusal conditions, and retries.
+
+## Next steps
+
+- [Foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys): Keep referencing your users by the IDs they had before the migration.
+- [How the CLI migrates users](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md): Learn how the CLI checks users, continues an interrupted import, and undoes one.
+- [Account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md): Learn how Clerk links a social sign-in to an imported user.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/development/migrating/vue-community-sdk.md
 
 ========================================================================
@@ -131657,6 +133263,194 @@ function signIn() {
   <button @click="signIn">Sign in</button>
 </template>
 ```
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/development/migrating/workos.md
+
+========================================================================
+
+# Migrate from WorkOS
+
+The [Clerk CLI](https://clerk.com/docs/cli.md) exports your users from the WorkOS User Management API with `clerk migrate export workos`, then creates them in Clerk with `clerk migrate import`.
+
+WorkOS doesn't export password hashes and returns time-based one-time password (TOTP) secrets only at enrollment. Users who signed in with a password must reset it in Clerk or use single sign-on (SSO) or a social connection.
+
+## Migrate with an AI agent
+
+If you work with an AI coding agent, the [`clerk-migrate` skill](https://clerk.com/docs/guides/ai/skills.md) can run your migration for you with the Clerk CLI. Install Clerk's skills:
+
+filename: terminal
+```sh
+npx skills add clerk/skills
+```
+
+Then ask your agent to migrate your users to Clerk. The skill exports your users, runs a dry run against your instance, and shows you what it found. It imports only after you approve.
+
+## What you need
+
+Install the [Clerk CLI](https://clerk.com/docs/cli.md), sign in, and link the project directory you'll run the migration from to the Clerk application you're importing into:
+
+filename: terminal
+```sh
+npm install -g clerk
+clerk auth login
+clerk link
+```
+
+To skip `clerk auth login` and `clerk link`, set `CLERK_SECRET_KEY` to the Secret Key of the instance you're importing into, or pass it with `--secret-key`.
+
+To skip the global install, replace `clerk` with `npx clerk@latest` in each command. To update an existing install, run `clerk update`.
+
+`import` and `undo` target the linked application's development instance by default. Pass `--instance prod` or a full instance ID to choose another. With a Secret Key, the key picks the instance, so pass the production instance's key to import into production. For other ways to pick the instance and Secret Key, see [choose the destination instance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#choose-the-destination-instance).
+
+The CLI stores each run in `.clerk/migrate/<run_id>/` and adds `.clerk/` to `.gitignore`. To store runs elsewhere, see [command behavior](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#command-behavior).
+
+> New development instances have a [limit of 100 users](https://clerk.com/docs/guides/development/managing-environments.md). Production instances have no user limit. Before creating users, the import checks a development instance's count against its limit and rejects the users past it. To rehearse with a larger export, import into development with `--allow-partial`, check the result, undo the run, then import everyone into production. See [instance user limits](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#instance-user-limits) for the commands, overrides, and fallback behavior.
+
+### A WorkOS API key
+
+The export authenticates with your WorkOS secret API key, the one starting with `sk_`.
+
+1. In the [WorkOS dashboard](https://dashboard.workos.com), switch to the environment whose users you're migrating.
+2. Navigate to **API Keys** and copy the secret key.
+
+WorkOS is API-only, so there's no database connection to set up. If your app mirrors WorkOS users into its own database through webhooks, that copy holds no credentials either. The export reads from the User Management API directly.
+
+## What migrates
+
+- **Unverified emails:** They stay unverified by default. WorkOS's `email_verified` decides where an address lands. Clerk creates primary identifiers as verified, so the import keeps an address WorkOS never confirmed off the primary fields and attaches it as unverified. The checks reject a user whose only email is unverified when your instance requires an email. To reserve those unverified addresses instead, see [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones).
+- **Names:** `first_name` and `last_name` become the Clerk user's first and last name.
+- **Metadata:** WorkOS `metadata` becomes `privateMetadata`, which only your backend can read or write. If your app exposed metadata keys through a WorkOS JWT template, move those keys to `publicMetadata` after the import.
+- **Signup dates:** The import keeps the date from WorkOS's `created_at`.
+- **WorkOS IDs:** Each user's `id` (a `user_…` string) becomes the Clerk user's `external_id`, which is how a re-run recognizes the users it already created. To keep referencing it in your app, see [foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys).
+- **Your own WorkOS `external_id`:** If you set an `external_id` on WorkOS users, the import stores it as `workosExternalId` in that same `privateMetadata`, because the Clerk `external_id` holds the WorkOS user ID.
+
+## What doesn't migrate
+
+- **Passwords and TOTP secrets:** Plan how you'll tell users about the password reset before you switch over.
+- **Organizations, SSO connections, sessions, and profile pictures:** The import omits these. WorkOS has no phone numbers or usernames on users, so there's nothing to import for those.
+
+1. ## Export your users from WorkOS
+
+   Run the export, and enter your WorkOS secret key when the CLI asks:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export workos
+   ```
+
+   Without `--api-key`, the CLI reads `WORKOS_API_KEY`, then prompts for it. The prompt masks what you type, and a value entered at a prompt stays out of your shell history. If WorkOS rejects the key, an interactive run asks again. With `--yes`, `--json`, in an agent run, or without a terminal, the export doesn't prompt, and fails if the key is missing or rejected.
+
+   The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table:
+
+   ```text
+   Field coverage
+     ✓ 412/412 have an email address
+     ! 300/412 have a first name
+     ! 288/412 have a last name
+     ! 57/412 have metadata
+     ✗ 0/412 have a password (WorkOS returns none)
+   ```
+
+   Pass `-o <path>` to write the file somewhere else. The path has to end in `.json`.
+2. ### Record which OAuth providers your users have
+
+   To see which social providers your users sign in with, add `--with-identities`:
+
+   filename: terminal
+
+   ```sh
+   clerk migrate export workos --with-identities
+   ```
+
+   The export omits identities by default. WorkOS has no bulk identities endpoint, so `--with-identities` adds one request per user. For 1,000 users, that's about 1,010 requests instead of 10.
+
+   In a terminal, the export asks whether you want identities once it knows how many users there are. The default answer is no. Pass `--no-with-identities` to skip the question. With `--yes`, `--json`, in an agent run, or without a terminal, the export doesn't ask, and skips identities unless you pass `--with-identities`.
+
+   With identities, the export adds an **OAuth providers** block under the coverage table, and keeps an `identities` array on each user who has at least one provider:
+
+   ```text
+   OAuth providers
+     GoogleOAuth        2 users
+     MicrosoftOAuth     1 user
+     no OAuth provider  2 users
+     not readable       1 user
+     Those users have no `identities` field in the export, rather than an empty one.
+   ```
+
+   A user with two providers is counted under both, so the counts can add up to more than your user count. `not readable` means the lookup for that user failed, so their providers are unknown. If WorkOS rejects the key partway through, the whole export stops instead.
+
+   Clerk can't import identities: the endpoint that creates users has no field for social accounts. Use the breakdown to decide which [social connections](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/overview.md) to enable in Clerk before you import. When a user signs in with one, Clerk links it to their imported account by verified email address. Clerk doesn't link to an address the import attached as unverified, so that sign-in creates a separate user. To link those users, import with `--reserve-unverified`. If you reserve the address and the provider doesn't confirm it, Clerk asks the user to verify it before linking. See [account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md).
+3. ## Import your users into Clerk
+
+   Your WorkOS users have no password to bring. If your Clerk instance requires one, the checks warn that these users will be created without a password and have to sign in another way, such as a code or a social connection. They also print the `clerk config patch` command that makes password optional. If password is your instance's only sign-in method, the checks reject these users instead: enable a code, link, social, or SSO sign-in method first.
+
+   Check the export against your Clerk instance first. A dry run writes nothing and skips the import's consent, legal acceptance, and reservation questions, so add `--skip-legal-checks` to preview importing users without [legal acceptance](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#legal-acceptance), or `--reserve-unverified` to preview reserving [unverified emails and phones](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#unverified-emails-and-phones):
+
+   filename: terminal
+
+   ```sh
+   clerk migrate import <export_run_id> --dry-run
+   ```
+
+   The export recorded its source, so the import needs no `--source`. If the checks reject a user, fix the file or instance, or pass `--allow-partial` to import the users that pass. See [check before you import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#check-before-you-import).
+
+   After the checks pass, rerun the same command with `--yes` instead of `--dry-run`, keeping the input and other flags. Leave off `--yes` to confirm at a prompt.
+
+   Use the import run's ID to check its results or undo it. To [continue an interrupted import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#continue-an-interrupted-import), run the same command again.
+4. ## Verify the migration
+
+   1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+      filename: terminal
+
+      ```sh
+      clerk migrate runs <import_run_id>
+      ```
+
+   2. Confirm the users exist in Clerk:
+
+      filename: terminal
+
+      ```sh
+      clerk users list
+      ```
+
+   3. Sign in as a migrated user through a password reset or an enabled SSO or social connection. If you use a password reset, confirm the email reaches the imported address.
+
+## Undo the migration
+
+Preview the users the import created, using the import run's ID:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --dry-run
+```
+
+Then delete them:
+
+filename: terminal
+```sh
+clerk migrate undo <import_run_id> --yes
+```
+
+`--yes` doesn't delete users who have signed in since the import. Add `--include-signed-in` to authorize those deletions too. Confirming at the interactive prompt also authorizes them.
+
+Pass the same `--instance`, `--app`, or `--secret-key` you gave the import. See [undo an import](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md#undo-an-import) for confirmation rules, refusal conditions, and retries.
+
+## Next steps
+
+- [Foreign keys](https://clerk.com/docs/guides/development/migrating/plan-your-migration.md#foreign-keys): Keep referencing your users by the IDs they had before the migration.
+- [How the CLI migrates users](https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users.md): Learn how the CLI checks users, continues an interrupted import, and undoes one.
+- [Account linking](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking.md): Learn how Clerk links a social sign-in to an imported user.
 
 ---
 
@@ -141641,6 +143435,208 @@ If issues remain after running the CLI, use the reference sections above to manu
    - Replace `clerk.configure(...)` + `await clerk.load()` with `Clerk.configure(...)`.
    - Inject the shared instance with `.environment(Clerk.shared)` and read it via `@Environment(Clerk.self)`.
    - Update auth flows to use `clerk.auth`.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1.md
+
+========================================================================
+
+# Upgrade to @clerk/mcp-tools 1.0
+
+`@clerk/mcp-tools` 1.0.0 is a breaking release. Every entry point now shares one API, modeled on the Clerk SDKs. Functions drop the `Clerk` suffix. `mcpAuth()`, `withClerkMcpAuth()`, and the metadata handlers share one options object. Each adapter re-exports `@clerk/mcp-tools/server`. The old names are removed, with no deprecated aliases.
+
+> In 1.0, your MCP server is discoverable by default. A client without an access token can connect and list your tools, resources, resource templates, and prompts, with their names, descriptions, and schemas, the protected ones included. Calling them still needs sign-in. In 0.9, every request without a token got a `401`. To keep that behavior, set `discoverable: false`. See [Choose who can list your server](#choose-who-can-list-your-server).
+
+This guide covers each change you need to move from 0.9 to 1.0. To build a new MCP server on 1.0, see [Build and authenticate an MCP server with Clerk](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md) instead.
+
+## Choose who can list your server
+
+A 1.0 server is discoverable unless you set `discoverable: false`. Clients, directories, and scanners can see what your server offers before anyone signs in, and a call to a tool, resource, or prompt still gets the `401` challenge that starts sign-in. Protected resource metadata and the [Server Card](https://clerk.com/docs/guides/ai/mcp/discovery.md) are public either way.
+
+If your list of tools is a secret, or your tool descriptions or schemas contain anything a client without an account shouldn't read, add `discoverable: false` to the options you pass to `mcpAuth()` or `withClerkMcpAuth()`. Every request then needs a token, as in 0.9:
+
+```ts
+const mcpAuthOptions = {
+  resourceUrl,
+  requiredScopes: ['profile', 'email'],
+  discoverable: false,
+} satisfies McpAuthOptions
+```
+
+In Express, a discoverable server needs `express.json()` mounted before `mcpAuth()`. `mcpAuth()` reads the parsed body to tell a request that lists your tools from one that calls them, and throws a `Clerk error:` for a JSON request without a token when the body isn't parsed. If you can't parse the body first, set `discoverable: false`.
+
+To let clients call some tools, read some resources, or get some prompts without signing in, see [Allow public access to your MCP server before sign-in](https://clerk.com/docs/guides/ai/mcp/public-access.md).
+
+## Issue tokens with an audience
+
+In 1.0, Clerk-verified tokens must have your server's `resourceUrl` as their audience (`aud`), or they get a `401`. Before you upgrade:
+
+1. Ensure your instance issues the `aud` claim. Clerk turns it on when you add the first MCP server to your application in the Clerk Dashboard. If your instance already has MCP servers, follow the steps in [OAuth settings](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md#oauth-settings) to turn on **Include Audience**. Then reauthorize clients whose tokens have no `aud` claim.
+2. Set `resourceUrl` to the full public URL of your MCP endpoint, such as `https://mcp.example.com/mcp`. The examples below read it from the `MCP_RESOURCE_URL` environment variable, so each environment can set its own URL.
+3. Have clients send `resource` matching `resourceUrl` when they request a token.
+
+Each auth middleware instance logs a `Clerk warning:` on its first audience rejection. The warning lists these prerequisites and the backend minimum. It doesn't include the token or its claims.
+
+## Update dependencies
+
+1.0 raises the minimum versions of the Clerk SDKs it uses to verify tokens. It also makes the MCP SDK and `zod` optional peers:
+
+- `@clerk/express` 2.1.70, `@clerk/nextjs` 7.9.5, and `@clerk/backend` 3.19.0 are the new minimums. Earlier versions let opaque access tokens, and JWT access tokens without an `aud` claim, pass the audience check.
+- `@modelcontextprotocol/sdk` and `zod` are optional peers. List them in your own dependencies if you import the SDK or use `@clerk/mcp-tools/tools`.
+- `@modelcontextprotocol/sdk` 1.32.0 and `@modelcontextprotocol/server` 2.3.0 are the new minimums, for upstream security fixes ([GHSA-jm63-cq47-j5jp](https://github.com/advisories/GHSA-jm63-cq47-j5jp), [GHSA-46jr-4wx8-v453](https://github.com/advisories/GHSA-46jr-4wx8-v453), and [GHSA-rvq5-wwqv-78pq](https://github.com/advisories/GHSA-rvq5-wwqv-78pq) affect `@modelcontextprotocol/server` 2.0.0 up to 2.3.0).
+
+Run the command for your framework:
+
+**Next.js**
+
+The Next.js adapter now runs on `mcp-handler` 2.x and `@modelcontextprotocol/server` 2.x, instead of `@vercel/mcp-adapter`.
+
+```npm
+npm install @clerk/mcp-tools@^1.0.0 @clerk/nextjs@^7.9.5 mcp-handler@^2.0.0 @modelcontextprotocol/server@^2.3.0 zod
+```
+
+If you use the prebuilt tools in `@clerk/mcp-tools/tools`, also install `zod` 3.25 or later.
+
+## Update your server
+
+`mcpAuth()` in Express and Hono, `withClerkMcpAuth()` in Next.js, and `protectedResourceMetadataHandler()` in all three take the same options object. Define the options once and pass them to both. That way, the metadata's `resource` is the `resourceUrl` that the auth middleware checks, and its `scopes_supported` lists your `requiredScopes`. A token missing any scope in `requiredScopes` gets a `403` `insufficient_scope` challenge.
+
+**Next.js**
+
+The following example shows the changes to a Next.js MCP route. `withClerkMcpAuth()` from `@clerk/mcp-tools/next` replaces `experimental_withMcpAuth` from `@vercel/mcp-adapter` and `verifyClerkToken`. It takes the route handler and an options object instead of a verifier function. It verifies tokens with `clerkClient` from `@clerk/nextjs/server`. Move the options to a shared module, such as `lib/mcp.ts`, so the metadata route can import them too.
+
+filename: app/mcp/route.ts
+```diff
+- import { verifyClerkToken } from '@clerk/mcp-tools/next'
+- import { auth } from '@clerk/nextjs/server'
+- import { createMcpHandler, experimental_withMcpAuth as withMcpAuth } from '@vercel/mcp-adapter'
++ import { withClerkMcpAuth } from '@clerk/mcp-tools/next'
++ import { createMcpHandler } from 'mcp-handler'
++ import { mcpAuthOptions } from '@/lib/mcp'
+
+  const handler = createMcpHandler((server) => {
+    // ...
+  })
+
+- const authHandler = withMcpAuth(
+-   handler,
+-   async (_, token) => {
+-     const clerkAuth = await auth({ acceptsToken: 'oauth_token' })
+-     return verifyClerkToken(clerkAuth, token)
+-   },
+-   { required: true, resourceMetadataPath: '/.well-known/oauth-protected-resource/mcp' },
+- )
++ const authHandler = withClerkMcpAuth(handler, mcpAuthOptions)
+```
+
+Tools read the verified auth info from `ctx.http?.authInfo`, which is where `@modelcontextprotocol/server` 2.x passes it.
+
+Then replace `protectedResourceHandlerClerk()` with `protectedResourceMetadataHandler(mcpAuthOptions)`, and `metadataCorsOptionsRequestHandler` with `metadataCorsHandler()`. The metadata's `resource` is now `<origin>/mcp`, taken from the route path, instead of the bare origin. Clients with tokens issued for the origin get challenged again. For the complete routes, see [Expose public OAuth metadata](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md#expose-public-oauth-metadata).
+
+### Metadata for a non-Clerk authorization server
+
+`protectedResourceHandler({ authServerUrl })` is removed. The adapters' `protectedResourceMetadataHandler()` derives the authorization server from your Clerk Publishable Key. For a non-Clerk authorization server, return `generateProtectedResourceMetadata({ authServerUrl, resourceUrl, properties })` from your own route, with `metadataCorsHeaders`.
+
+By default, `generateProtectedResourceMetadata()` now returns only `resource`, `authorization_servers`, and `bearer_methods_supported: ['header']`. Add other fields through `properties`. Setting `properties.resource` throws.
+
+## Update auth options
+
+`mcpAuth()` and `withClerkMcpAuth()` now check their options at setup, and throw a `Clerk error:` instead of falling through at request time:
+
+- Unknown option keys are rejected, including typos such as `requiredScope` instead of `requiredScopes`.
+- A defined `verifyToken` that isn't a function is rejected.
+- A `discoverable` that isn't `true` or `false` is rejected. So are `publicAccess.tools`, `resources`, or `prompts` with `discoverable: false`, because no client without a token could connect to reach them.
+- Only the Next.js auth and metadata handlers accept `onAuthFailure`. Only the metadata handlers accept `properties`.
+- Passing both `clerkClient` and `verifyToken` throws, instead of using the custom verifier and skipping Clerk's audience check. Pass either `clerkClient` with `resourceUrl`, or `verifyToken`.
+
+## Update custom token verifiers
+
+If you pass `verifyToken`, it must follow these rules. Otherwise, the token gets a `401` `invalid_token` challenge:
+
+- Return a finite `expiresAt` and a non-empty `clientId`. A missing, `NaN`, or infinite `expiresAt` gets the cause code `token-claims-missing`, not `token-expired`.
+- If you configure `resourceUrl` and your verifier reports a `resource`, the two must match. 0.9 didn't check this. The comparison normalizes letter case in the scheme and host, default ports, and the root path's trailing slash. A trailing slash on any other path must match exactly. A reported `resource` with a fragment is always rejected. For example, the bare origin doesn't match a `resourceUrl` that ends in `/mcp`, and `/mcp/` doesn't match `/mcp`.
+- When your JWT library rejects a token, such as with `JWTExpired` from `jose`, catch the error. Then return `undefined` or throw an `McpTokenVerificationError`. Any other error your verifier throws gets a `server_error` response, and the client keeps the token.
+
+`isClerkAuthInfo()` now checks that the library itself created the object. A custom verifier can no longer claim Clerk identity by setting `extra.verifiedBy: 'clerk'`. Hand-built objects, and copies made outside the library, fail the check. To verify Clerk tokens in your own code, replace `verifyClerkToken` with `toClerkAuthInfo(requestState.toAuth(), token)`. Call it only after `authenticateRequest(req, { acceptsToken: 'oauth_token', audience: resourceUrl })`. Never call it on the result of `auth({ acceptsToken: 'oauth_token' })` alone. See [Verify tokens yourself](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md#verify-tokens-yourself). Otherwise, use `mcpAuth({ clerkClient, resourceUrl })` or `withClerkMcpAuth(handler, { clerkClient, resourceUrl })`.
+
+## Update your MCP client
+
+If you use `@clerk/mcp-tools/client`:
+
+- Reconnect each stored session once with `createKnownCredentialsMcpClient()` or `createDynamicallyRegisteredMcpClient()`. 1.0 binds each session's client credentials to one authorization server. It sends the session's authorization code, client secret, and refresh token only to that server. Sessions stored by an earlier version aren't bound, and neither are sessions with a sign-in in progress during the upgrade. An unbound session keeps its access token until the token is rejected. Its refresh token and client secret aren't sent to any authorization server, and `completeOAuth()` throws for it.
+- If your deployment redirects across origins, or redirects in a browser, configure the final MCP endpoint URL. HTTP clients now use the MCP SDK's safer redirect policy.
+- If you implement your own `McpClientStore`, consider adding the new optional `compareAndSet(key, expected, value)` method. Without it, the client reads each session and then writes it. That leaves a race when two processes save the same session at once. The Redis, Postgres, and SQLite stores implement it. The file system store, meant for development, doesn't.
+
+## Update renamed and moved exports
+
+The following tables list every renamed, moved, or removed export.
+
+### Server adapters
+
+| 0.9                                                                            | 1.0                                                                                                          | Entry point                  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| `mcpAuthClerk` (Express)                                                       | `mcpAuth({ resourceUrl })`                                                                                   | `/express`                   |
+| `mcpAuthClerk` (Hono)                                                          | `mcpAuth({ resourceUrl })`, with `@clerk/backend` 3.19.0 or later installed, or a compatible `clerkClient`   | `/hono`                      |
+| `await mcpAuth(verifyToken)`                                                   | `mcpAuth({ verifyToken })`                                                                                   | `/express`                   |
+| `mcpAuth(verifyToken)`                                                         | `mcpAuth({ verifyToken })`                                                                                   | `/hono`                      |
+| `experimental_withMcpAuth` from `@vercel/mcp-adapter`, with `verifyClerkToken` | `withClerkMcpAuth(handler, { resourceUrl })`                                                                 | `/next`                      |
+| `protectedResourceHandlerClerk(properties)`                                    | `protectedResourceMetadataHandler({ resourceUrl, properties })`                                              | `/express`, `/hono`, `/next` |
+| `protectedResourceHandler({ authServerUrl })`                                  | Removed. See [Metadata for a non-Clerk authorization server](#metadata-for-a-non-clerk-authorization-server) | `/express`, `/hono`, `/next` |
+| `authServerMetadataHandlerClerk`                                               | `authorizationServerMetadataHandler()`                                                                       | `/express`, `/hono`, `/next` |
+| `metadataCorsOptionsRequestHandler`                                            | `metadataCorsHandler`                                                                                        | `/next`                      |
+| `streamableHttpHandler(server)` or `streamableHttpHandler(createServer)`       | `streamableHttpHandler(createServer, StreamableHTTPServerTransport)`                                         | `/express`                   |
+| `streamableHttpHandler(createServer)`                                          | `streamableHttpHandler(createServer, WebStandardStreamableHTTPServerTransport)`                              | `/hono`                      |
+| `completeOAuthHandler` from `/next`                                            | `completeOAuthHandler` from `/next/client`                                                                   | `/next/client`               |
+
+### Server utilities
+
+| 0.9                                      | 1.0                                                                                                                                                                          | Entry point        |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `corsHeaders`                            | `metadataCorsHeaders`                                                                                                                                                        | `/server`          |
+| `generateClerkProtectedResourceMetadata` | `generateProtectedResourceMetadata`                                                                                                                                          | `/server`          |
+| `fetchClerkAuthorizationServerMetadata`  | `fetchAuthorizationServerMetadata`                                                                                                                                           | `/server`          |
+| `verifyClerkToken`                       | `toClerkAuthInfo(requestState.toAuth(), token)`, only after an audience-checked `authenticateRequest()`. See [Update custom token verifiers](#update-custom-token-verifiers) | `/server`, `/next` |
+
+### Client
+
+| 0.9                                          | 1.0                                           | Entry point |
+| -------------------------------------------- | --------------------------------------------- | ----------- |
+| `getClientBySessionId`                       | `getMcpClientBySessionId`                     | `/client`   |
+| `completeAuthWithCode`                       | `completeOAuth`                               | `/client`   |
+| `CreateDynamicallyRegisteredMcpClientParams` | `CreateDynamicallyRegisteredMcpClientOptions` | `/client`   |
+| `CreateKnownCredentialsMcpClientParams`      | `CreateKnownCredentialsMcpClientOptions`      | `/client`   |
+| `McpClientReturnType`                        | `McpClientConnection`                         | `/client`   |
+| `ClientData`                                 | `McpClientData`                               | `/client`   |
+
+### Tools
+
+`@clerk/mcp-tools/tools` replaces `@clerk/mcp-tools/feedback` and `@clerk/mcp-tools/create-browser-session`.
+
+| 0.9                                                                     | 1.0                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `FEEDBACK_KINDS`, `FEEDBACK_IMPACTS` from `/feedback`                   | The same constants, from `/tools`                                                                                                                                                                      |
+| `SUBMIT_FEEDBACK_DESCRIPTION` from `/feedback`                          | `submitFeedbackTool(options)[1].description`                                                                                                                                                           |
+| `submitFeedbackInputSchema` from `/feedback`                            | `submitFeedbackTool(options)[1].inputSchema`                                                                                                                                                           |
+| `FeedbackToolExtra` from `/feedback`                                    | Not exported. Derive the callback argument type with `Parameters<SubmitFeedbackTool[2]>[1]`                                                                                                            |
+| `browserSessionInputSchema` from `/create-browser-session`              | `createBrowserSessionTool(options)[1].inputSchema`                                                                                                                                                     |
+| `browserSessionToolText(destinationUrl)` from `/create-browser-session` | `createBrowserSessionTool(options)[1].title` and `.description`, with `options.destinationUrl`                                                                                                         |
+| `validateBrowserSessionOptions(options)` from `/create-browser-session` | Removed. `createBrowserSessionTool(options)` validates options at setup, and `createBrowserSession(request, options)` validates them before making the request                                         |
+| `browserSessionErrorMessage(error)` from `/create-browser-session`      | Removed. The tool formats its error result's `content`. For programmatic handling, read `_meta[ERROR_CODE_META_KEY]`, or catch `BrowserSessionError` from `createBrowserSession()` and read its `code` |
+
+### Stores and package entry
+
+| 0.9                                  | 1.0                                                                                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Default export of `/stores/fs`       | `createFsStore()` from `/stores/fs`                                                                                                 |
+| `/stores`                            | `/stores/fs`, `/stores/redis`, `/stores/postgres`, or `/stores/sqlite`                                                              |
+| `import ... from '@clerk/mcp-tools'` | The package root no longer resolves. Import from an exported subpath, such as `@clerk/mcp-tools/server` or `@clerk/mcp-tools/tools` |
 
 ---
 
@@ -174079,6 +176075,337 @@ If you encounter issues connecting your MCP client:
 3. **Connection refused**: Verify your MCP server is running and accessible at the specified URL.
 4. **HTTPS errors**: Make sure you're using HTTPS URLs in production environments.
 5. **Tool not available**: Confirm your client displays the tool in the list of available tools, and that the tool has been properly implemented.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/nextjs/guides/ai/mcp/discovery.md
+
+========================================================================
+
+# Publish a Server Card and an AI Catalog for your MCP server (Beta)
+
+**Before you start**
+
+- [Build an MCP server](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md?sdk=nextjs)
+
+> **Beta:** This feature is currently in beta. Functionality may change before general availability. If you run into any issues, please reach out to our [support team](https://clerk.com/contact/support).
+
+A client can read two public JSON documents to learn about your MCP server before it connects or signs in:
+
+- A [Server Card](https://github.com/modelcontextprotocol/ext-server-card) describes one MCP server: its name, version, description, and the URL to connect to. The recommended path is your MCP endpoint's URL followed by `/server-card`, such as `/mcp/server-card`.
+- An [AI Catalog](https://github.com/Agent-Card/ai-catalog) lists the Server Cards on your domain, at `/.well-known/ard.json` and `/.well-known/ai-catalog.json`.
+
+[`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) serves both with `serverCardHandler()` and `aiCatalogHandler()`. Both specifications are drafts, and so are these APIs. They follow the Server Card extension as of commit `526201b` and the AI Catalog v0.9 release candidate as of commit `19208af`. They may change in a later release. Publishing these documents doesn't guarantee that every MCP host will find or use them.
+
+This guide adds both documents to the MCP server from [Build an MCP server](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md).
+
+1. ## Install the required version
+
+   `serverCardHandler()` and `aiCatalogHandler()` require [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.0.0 or later. They don't need Clerk keys or the MCP SDK.
+
+   ```npm
+   npm install @clerk/mcp-tools@latest
+   ```
+2. ## Serve a Server Card
+
+   A Server Card needs:
+
+   - `name`: the server's name in reverse-DNS form with one slash, such as `com.example/profile`. It identifies the server and isn't a URL.
+   - `version`: one version, such as `1.0.0`, not a range.
+   - `description`: 1 to 100 characters.
+   - `resourceUrl`: the URL clients connect to. Pass the `resourceUrl` from `mcpAuthOptions`, so the card and the token audience check use the same URL.
+
+   You can also set `title`, `websiteUrl`, `icons`, `repository`, and `_meta`. The handler adds `$schema` and a streamable HTTP `remotes` entry for `resourceUrl`. When you create the handler, it validates the options and builds the card once. It throws a `Clerk error:` for anything the card can't contain.
+
+   The card is public and cached, so never put credentials, tokens, or user data in it.
+
+   Create `app/mcp/server-card/route.ts`. Next.js only calls the methods a route exports, so export the handler for every method. The handler answers its own CORS preflight, so export it as `OPTIONS` too, instead of `metadataCorsHandler()`.
+
+   filename: app/mcp/server-card/route.ts
+
+   ```ts
+   import { serverCardHandler } from '@clerk/mcp-tools/next'
+   import { mcpAuthOptions } from '@/lib/mcp'
+
+   const handler = serverCardHandler({
+     name: 'com.example/profile',
+     version: '1.0.0',
+     description: 'Returns the ID of the signed-in Clerk user.',
+     resourceUrl: mcpAuthOptions.resourceUrl,
+   })
+
+   export {
+     handler as GET,
+     handler as HEAD,
+     handler as OPTIONS,
+     handler as POST,
+     handler as PUT,
+     handler as PATCH,
+     handler as DELETE,
+   }
+   ```
+3. ## Serve an AI Catalog
+
+   An AI Catalog lists one entry for each Server Card:
+
+   - `identifier`: a name for the server that stays the same wherever its card is hosted, such as `urn:air:example.com:profile`. It isn't a URL, and each identifier can appear only once.
+   - `displayName`: the server's human-readable name. Clients show it instead of the card's `title`, so keep the two the same.
+   - `url`: the exact URL of the Server Card, which can be on another host. It must use `https`, except on `localhost`, `127.0.0.1`, or `[::1]` for local development. The handler never fetches it.
+
+   [Agentic Resource Discovery](https://agenticresourcediscovery.org/spec/) defines `/.well-known/ard.json` as the path clients fetch. Some clients still read the earlier path, `/.well-known/ai-catalog.json`. Serve the same handler at both.
+
+   Create `app/.well-known/ard.json/route.ts` and export the handler for each method, as for the Server Card. Then create `app/.well-known/ai-catalog.json/route.ts` and re-export the first route.
+
+   **ard.json**
+
+   filename: app/.well-known/ard.json/route.ts
+
+   ```ts
+   import { aiCatalogHandler } from '@clerk/mcp-tools/next'
+
+   const handler = aiCatalogHandler({
+     entries: [
+       {
+         identifier: 'urn:air:example.com:profile',
+         displayName: 'Profile',
+         url: 'http://localhost:3000/mcp/server-card',
+       },
+     ],
+   })
+
+   export {
+     handler as GET,
+     handler as HEAD,
+     handler as OPTIONS,
+     handler as POST,
+     handler as PUT,
+     handler as PATCH,
+     handler as DELETE,
+   }
+   ```
+
+   **ai-catalog.json**
+
+   filename: app/.well-known/ai-catalog.json/route.ts
+
+   ```ts
+   export { GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE } from '../ard.json/route'
+   ```
+
+   When you deploy, replace the localhost URLs with your server's HTTPS URLs.
+4. ## Keep the discovery routes public
+
+   Clients read these documents before they sign in, so a request without a token must reach them.
+
+   If your app uses `clerkMiddleware()`, leave `/mcp/server-card`, `/.well-known/ard.json`, and `/.well-known/ai-catalog.json` out of `auth.protect()`, as you did for the OAuth metadata routes.
+5. ## Test the documents
+
+   Start your server, then request the card and the catalog:
+
+   filename: terminal
+
+   ```sh
+   curl -i http://localhost:3000/mcp/server-card
+   curl -i http://localhost:3000/.well-known/ard.json
+   ```
+
+   The card's `Content-Type` is `application/mcp-server-card+json`, and the catalog's is `application/ai-catalog+json`.
+
+## How the handlers answer
+
+- `GET` and `HEAD` get the document with a weak `ETag` and `Cache-Control: public, max-age=3600`. To change the cache lifetime, set `maxAge` to a number of seconds. `0` sends `public, no-cache`, so caches revalidate the document before each use.
+- A request whose `If-None-Match` matches the `ETag` gets a `304` without a body.
+- Any origin can read the documents. The handlers send `Access-Control-Allow-Origin: *` and answer the `OPTIONS` preflight. Other methods get a JSON `405`.
+- Errors are sent with `Cache-Control: no-store`, so no cache keeps them.
+- If `mcpAuthOptions.resourceUrl` is a list of URLs, one for each origin, `serverCardHandler()` serves the card for the URL that matches the request's origin. Any other origin gets a `421`. The AI Catalog returns the same document for every request. To link a different card from each origin, create one `aiCatalogHandler()` per origin.
+
+## Limitations
+
+- The handlers support a subset of each specification. A Server Card can't list SSE remotes, URL templates, or header inputs. An AI Catalog entry can only link a Server Card, and the catalog can't carry inline documents, signatures, or extensions.
+- An AI Catalog entry can carry an optional `trustManifest` that names who stands behind the server. List only claims you can back. See the [`@clerk/mcp-tools` README](https://github.com/clerk/mcp-tools#discovery-ai-catalogs-beta) for its fields.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/nextjs/guides/ai/mcp/public-access.md
+
+========================================================================
+
+# Allow public access to your MCP server before sign-in
+
+**Before you start**
+
+- [Build an MCP server](https://clerk.com/docs/guides/ai/mcp/build-mcp-server.md?sdk=nextjs)
+
+Servers built with [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) are discoverable by default. A client without an access token can connect and list your tools, resources, resource templates, and prompts, and see the name, description, and schema of every tool, the protected ones included. Calling a tool, reading a resource, or getting a prompt still needs sign-in, except for the ones you name in the `publicAccess` option. Protected resource metadata and the [Server Card](https://clerk.com/docs/nextjs/guides/ai/mcp/discovery.md) are public either way.
+
+With `publicAccess`, a client works like this:
+
+1. The client connects and lists your tools without signing in.
+2. It calls the tools you opened, such as a search or a status tool, without signing in.
+3. The first time it calls anything else, your server answers with the usual `401` challenge, and the client sends the user through Clerk's sign-in and consent screen.
+4. The client retries the call with the new access token.
+
+This guide assumes that you've completed [Build an MCP server](https://clerk.com/docs/nextjs/guides/ai/mcp/build-mcp-server.md). It adds a public `get_server_info` tool to that server and keeps `whoami` protected.
+
+1. ## Install the required version
+
+   `discoverable` and `publicAccess` require [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.0.0 or later.
+
+   ```npm
+   npm install @clerk/mcp-tools@latest
+   ```
+2. ## Add `publicAccess` to your options
+
+   [What discoverable and publicAccess open](https://clerk.com/docs/nextjs/guides/ai/mcp/public-access.md#what-discoverable-and-publicaccess-open) explains each option.
+
+   Add `publicAccess` to `mcpAuthOptions` in `lib/mcp.ts`. `withClerkMcpAuth()` reads it, and `protectedResourceMetadataHandler()` ignores it, so the same object still configures both routes.
+
+   filename: lib/mcp.ts
+
+   ```ts
+   // ...
+
+   export const mcpAuthOptions = {
+     // ...
+     publicAccess: {
+       tools: ['get_server_info'],
+     },
+   } satisfies McpAuthOptions
+   ```
+3. ## Add a public tool
+
+   A request without a token has no auth info, so a public tool can't assume there's a signed-in user. Return only data that anyone may see.
+
+   In `app/mcp/route.ts`, register `get_server_info` next to `whoami`. For a request without a token, `ctx.http?.authInfo` is `undefined`.
+
+   filename: app/mcp/route.ts
+
+   ```ts
+   import { isClerkAuthInfo, withClerkMcpAuth } from '@clerk/mcp-tools/next'
+   import { createMcpHandler } from 'mcp-handler'
+   import { mcpAuthOptions } from '@/lib/mcp'
+
+   const handler = createMcpHandler((server) => {
+     // Listed in `publicAccess.tools`, so clients can call it without signing in
+     server.registerTool(
+       'get_server_info',
+       { description: 'Describes what this server offers. Works without signing in.' },
+       async () => ({
+         content: [
+           {
+             type: 'text',
+             text: 'This server offers whoami, which returns your Clerk user ID after you sign in.',
+           },
+         ],
+       }),
+     )
+     server.registerTool(
+       'whoami',
+       // ...
+     )
+   })
+
+   // ...
+   ```
+
+   `whoami` isn't in `publicAccess.tools`, so it stays protected. A call to it without a token gets the `401` before your tool runs. Keep its `isClerkAuthInfo()` check anyway. If you open the tool by mistake, the check makes it return an error instead of reading a missing user ID.
+4. ## Test public access
+
+   Start your server. Without a token, a call to `get_server_info` now succeeds with a `200` and the tool's result:
+
+   filename: terminal
+
+   ```sh
+   curl -i http://localhost:3000/mcp \
+     -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_server_info","arguments":{}}}'
+   ```
+
+   A call to `whoami` without a token still gets the `401`, with a `WWW-Authenticate` challenge that names your protected resource metadata and the scopes to request:
+
+   filename: terminal
+
+   ```sh
+   curl -i http://localhost:3000/mcp \
+     -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"whoami","arguments":{}}}'
+   ```
+
+   Then [connect an MCP client](https://clerk.com/docs/nextjs/guides/ai/mcp/connect-mcp-client.md) that supports connecting before sign-in. It lists both tools and calls `get_server_info` without asking you to sign in. When you call `whoami`, it opens Clerk's sign-in and consent screen. Some clients sign in as soon as they connect, so check your client's documentation.
+
+## What `discoverable` and `publicAccess` open
+
+`discoverable` decides whether a client without a token can see your server. `publicAccess` names the calls it can make.
+
+- `discoverable`: `true`, the default, lets a client without a token connect and list your tools, resources, resource templates, and prompts. It never opens a call. `false` requires a token for every request, as `@clerk/mcp-tools` 0.9 did. `discoverable` is only about your MCP endpoint. It has nothing to do with OAuth token introspection.
+- `publicAccess.tools`: the names of the tools a client may call without a token. List each tool by name; there's no value that opens every tool.
+- `publicAccess.resources`: the resources a client may read without a token. `true` opens every resource, and a list opens only the URIs it names. The check compares URIs exactly as the client sends them. It doesn't match URI templates or wildcards, so list each URI you want to open.
+- `publicAccess.prompts`: the prompts a client may get without a token. `true` opens every prompt, and a list opens only the prompts it names.
+
+For example, if your server defines a resource at `docs://getting-started` and a prompt named `summarize_docs`, this opens one tool, that resource, and that prompt. The server stays discoverable, so clients can still list everything else:
+
+```ts
+const mcpAuthOptions = {
+  // ...
+  publicAccess: {
+    tools: ['get_server_info'],
+    resources: ['docs://getting-started'],
+    prompts: ['summarize_docs'],
+  },
+}
+```
+
+To keep your server private, set `discoverable: false` and leave out `publicAccess`. Every request without a token then gets the `401`:
+
+```ts
+const mcpAuthOptions = {
+  // ...
+  discoverable: false,
+}
+```
+
+`publicAccess.tools`, `resources`, and `prompts` need `discoverable`. With `discoverable: false`, no client without a token can connect to reach them, so naming any of them is a TypeScript error and throws a `Clerk error:` at startup.
+
+The middleware checks a `POST` without a token against these options only when its body is `application/json`. Any other `POST` without a token gets the `401`. A mistake in `discoverable` or `publicAccess`, such as a `discoverable` that isn't `true` or `false`, throws a `Clerk error:` at startup.
+
+## Best practices
+
+A protected call still gets the same `401` challenge as before. Its `scope` lists `requiredScopes`, then `challengeScopes`, and clients request those scopes when the user signs in. The middleware still verifies any request that carries a token, even when the request asks only for something public. A token without every `requiredScopes` entry gets a `403` on every request, including calls to public tools.
+
+To ask for scopes at the first sign-in without requiring them on every request, move them from `requiredScopes` to `challengeScopes`. Keep `requiredScopes` for the scopes that every signed-in request must have. A protected tool that needs a scope beyond those still declares it with [requireAdditionalScopes()](https://clerk.com/docs/nextjs/guides/ai/mcp/step-up-scopes.md), so a token without it gets the step-up challenge.
+
+## Limitations
+
+The `401` has to come from the auth middleware. A tool can't ask the client to sign in: the MCP SDK turns an error thrown by a tool into a successful response with an error result, and clients don't treat that as a reason to sign in.
+
+MCP clients send other requests to your endpoint besides `POST`, and each one must reach the auth middleware:
+
+- While your server is discoverable, a `GET` without a token gets a `405` with `Allow: POST` instead of the `401`. Clients open a `GET` stream after they connect. A `401` there would start sign-in before the user reaches anything protected.
+- A `DELETE` without a token gets the `401`. Clients send it only to end a session, and these stateless handlers never start one.
+
+The build guide already exports the wrapped handler as `GET`, `POST`, and `DELETE`. Keep all three.
+
+## Security considerations
+
+- **A discoverable server shows its whole list.** Don't put anything secret in the names, descriptions, or schemas of your tools, resources, and prompts. If the list itself is a secret, set `discoverable: false`.
+- **A batch is public only if every message in it is.** A batch without a token that contains one protected message gets the `401`.
+- **Tasks always need a token.** Reading a task's status or result, or canceling it, gets the `401` without a token, even for a task that a public tool started, because a task ID alone doesn't show who may read or cancel the task.
+- **Session notifications always need a token.** Cancellation, progress, and roots-changed notifications get the `401` without a token, whatever `discoverable` and `publicAccess` open. They aren't checked against the caller, so on a stateful server an open notification would let a client without a token cancel or report progress on another user's request. A client that cancels a public call without a token may get a sign-in challenge.
+- **Anyone can call a public tool.** Rate-limit or otherwise protect anything expensive that you open. Keep [submit\_feedback](https://clerk.com/docs/nextjs/guides/ai/mcp/agent-feedback.md) protected. If it's open, anyone can file misleading reports and use up your instance's 100 reports per hour. [create\_browser\_session](https://clerk.com/docs/nextjs/guides/ai/mcp/browser-sessions.md) signs a browser in as the user, so it always needs a token.
 
 ---
 
