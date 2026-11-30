@@ -1,6 +1,6 @@
 # Index — Clerk
 Source: https://clerk.com/docs/llms.txt
-Pages: 2800
+Pages: 2811
 
 | Path | First heading |
 |---|---|
@@ -14,6 +14,7 @@ Pages: 2800
 | [docs/android/guides/development/custom-flows/authentication/biometric-sign-in.md](https://clerk.com/docs/android/guides/development/custom-flows/authentication/biometric-sign-in.md) | Build a custom authentication flow using biometric sign-in |
 | [docs/android/guides/development/custom-flows/error-handling.md](https://clerk.com/docs/android/guides/development/custom-flows/error-handling.md) | Error handling |
 | [docs/android/guides/development/minimum-app-version.md](https://clerk.com/docs/android/guides/development/minimum-app-version.md) | Require a minimum app version |
+| [docs/android/guides/development/native-to-web.md](https://clerk.com/docs/android/guides/development/native-to-web.md) | Open your web app signed in from a native app |
 | [docs/android/guides/secure/authorization-checks.md](https://clerk.com/docs/android/guides/secure/authorization-checks.md) | Authorization checks |
 | [docs/android/reference/native-mobile/auth.md](https://clerk.com/docs/android/reference/native-mobile/auth.md) | Authentication flows |
 | [docs/android/reference/native-mobile/billing.md](https://clerk.com/docs/android/reference/native-mobile/billing.md) | Billing |
@@ -536,6 +537,7 @@ Pages: 2800
 | [docs/expo/guides/development/custom-flows/authentication/waitlist.md](https://clerk.com/docs/expo/guides/development/custom-flows/authentication/waitlist.md) | Build a custom waitlist form |
 | [docs/expo/guides/development/custom-flows/error-handling.md](https://clerk.com/docs/expo/guides/development/custom-flows/error-handling.md) | Error handling |
 | [docs/expo/guides/development/minimum-app-version.md](https://clerk.com/docs/expo/guides/development/minimum-app-version.md) | Require a minimum app version |
+| [docs/expo/guides/development/native-to-web.md](https://clerk.com/docs/expo/guides/development/native-to-web.md) | Open your web app signed in from a native app |
 | [docs/expo/guides/development/webhooks/billing.md](https://clerk.com/docs/expo/guides/development/webhooks/billing.md) | Clerk Billing webhooks |
 | [docs/expo/guides/secure/authorization-checks.md](https://clerk.com/docs/expo/guides/secure/authorization-checks.md) | Authorization checks |
 | [docs/expo/guides/users/reading.md](https://clerk.com/docs/expo/guides/users/reading.md) | Read user data |
@@ -576,6 +578,7 @@ Pages: 2800
 | [docs/expo/reference/hooks/use-sign-up.md](https://clerk.com/docs/expo/reference/hooks/use-sign-up.md) | useSignUp() |
 | [docs/expo/reference/hooks/use-user.md](https://clerk.com/docs/expo/reference/hooks/use-user.md) | useUser() |
 | [docs/expo/reference/hooks/use-waitlist.md](https://clerk.com/docs/expo/reference/hooks/use-waitlist.md) | useWaitlist() |
+| [docs/expo/reference/is-session-transfer-error.md](https://clerk.com/docs/expo/reference/is-session-transfer-error.md) | isSessionTransferError() |
 | [docs/expo/reference/native-components/auth-view.md](https://clerk.com/docs/expo/reference/native-components/auth-view.md) | <AuthView /> component |
 | [docs/expo/reference/native-components/overview.md](https://clerk.com/docs/expo/reference/native-components/overview.md) | Expo Native Components (Beta) |
 | [docs/expo/reference/native-components/theming.md](https://clerk.com/docs/expo/reference/native-components/theming.md) | Theming Expo native components (Beta) |
@@ -583,6 +586,7 @@ Pages: 2800
 | [docs/expo/reference/native-components/user-profile-view.md](https://clerk.com/docs/expo/reference/native-components/user-profile-view.md) | <UserProfileView /> component |
 | [docs/expo/reference/native-hooks/use-app-version-support.md](https://clerk.com/docs/expo/reference/native-hooks/use-app-version-support.md) | useAppVersionSupport() |
 | [docs/expo/reference/native-hooks/use-auth-view-state.md](https://clerk.com/docs/expo/reference/native-hooks/use-auth-view-state.md) | useAuthViewState() |
+| [docs/expo/reference/native-hooks/use-authenticated-web-view.md](https://clerk.com/docs/expo/reference/native-hooks/use-authenticated-web-view.md) | useAuthenticatedWebView() |
 | [docs/expo/reference/native-hooks/use-biometric-credentials.md](https://clerk.com/docs/expo/reference/native-hooks/use-biometric-credentials.md) | useBiometricCredentials() |
 | [docs/expo/reference/native-hooks/use-hosted-auth.md](https://clerk.com/docs/expo/reference/native-hooks/use-hosted-auth.md) | useHostedAuth() |
 | [docs/expo/reference/native-hooks/use-local-credentials.md](https://clerk.com/docs/expo/reference/native-hooks/use-local-credentials.md) | useLocalCredentials() |
@@ -604,8 +608,10 @@ Pages: 2800
 | [docs/expo/reference/objects/sign-up-future.md](https://clerk.com/docs/expo/reference/objects/sign-up-future.md) | SignUpFuture object |
 | [docs/expo/reference/objects/sign-up.md](https://clerk.com/docs/expo/reference/objects/sign-up.md) | SignUp object (Legacy) |
 | [docs/expo/reference/objects/user.md](https://clerk.com/docs/expo/reference/objects/user.md) | User object |
+| [docs/expo/reference/open-in-browser.md](https://clerk.com/docs/expo/reference/open-in-browser.md) | openInBrowser() |
 | [docs/expo/reference/overview.md](https://clerk.com/docs/expo/reference/overview.md) | Clerk Expo SDK |
 | [docs/expo/reference/passkeys.md](https://clerk.com/docs/expo/reference/passkeys.md) | Configure passkeys for Expo |
+| [docs/expo/reference/prepare-session-transfer.md](https://clerk.com/docs/expo/reference/prepare-session-transfer.md) | prepareSessionTransfer() |
 | [docs/expo/reference/types/api-key-resource.md](https://clerk.com/docs/expo/reference/types/api-key-resource.md) | APIKeyResource |
 | [docs/expo/reference/types/backup-code-resource.md](https://clerk.com/docs/expo/reference/types/backup-code-resource.md) | BackupCodeResource |
 | [docs/expo/reference/types/billing-applied-discount.md](https://clerk.com/docs/expo/reference/types/billing-applied-discount.md) | BillingAppliedDiscount |
@@ -1102,6 +1108,7 @@ Pages: 2800
 | [docs/guides/protect/protections/require-device-intelligence.md](https://clerk.com/docs/guides/protect/protections/require-device-intelligence.md) | Require Device Intelligence checks |
 | [docs/guides/protect/protections/require-minimum-clerkjs-version.md](https://clerk.com/docs/guides/protect/protections/require-minimum-clerkjs-version.md) | Require a minimum ClerkJS version |
 | [docs/guides/protect/setup.md](https://clerk.com/docs/guides/protect/setup.md) | Set up Protect |
+| [docs/guides/protect/sign-in-security/overview.md](https://clerk.com/docs/guides/protect/sign-in-security/overview.md) | Sign-in security |
 | [docs/guides/protect/system-protections/require-device-intelligence.md](https://clerk.com/docs/guides/protect/system-protections/require-device-intelligence.md) | Require Device Intelligence checks |
 | [docs/guides/protect/user-enumeration-protection.md](https://clerk.com/docs/guides/protect/user-enumeration-protection.md) | User enumeration protection |
 | [docs/guides/protect/user-lockout.md](https://clerk.com/docs/guides/protect/user-lockout.md) | Lock accounts after failed sign-ins |
@@ -1148,6 +1155,7 @@ Pages: 2800
 | [docs/ios/guides/development/custom-flows/authentication/biometric-sign-in.md](https://clerk.com/docs/ios/guides/development/custom-flows/authentication/biometric-sign-in.md) | Build a custom authentication flow using biometric sign-in |
 | [docs/ios/guides/development/custom-flows/error-handling.md](https://clerk.com/docs/ios/guides/development/custom-flows/error-handling.md) | Error handling |
 | [docs/ios/guides/development/minimum-app-version.md](https://clerk.com/docs/ios/guides/development/minimum-app-version.md) | Require a minimum app version |
+| [docs/ios/guides/development/native-to-web.md](https://clerk.com/docs/ios/guides/development/native-to-web.md) | Open your web app signed in from a native app |
 | [docs/ios/guides/secure/authorization-checks.md](https://clerk.com/docs/ios/guides/secure/authorization-checks.md) | Authorization checks |
 | [docs/ios/reference/native-mobile/auth.md](https://clerk.com/docs/ios/reference/native-mobile/auth.md) | Authentication flows |
 | [docs/ios/reference/native-mobile/billing.md](https://clerk.com/docs/ios/reference/native-mobile/billing.md) | Billing |
@@ -2297,6 +2305,7 @@ Pages: 2800
 | [docs/reference/backend/types/backend-session.md](https://clerk.com/docs/reference/backend/types/backend-session.md) | The Backend Session object |
 | [docs/reference/backend/types/backend-sign-in-token.md](https://clerk.com/docs/reference/backend/types/backend-sign-in-token.md) | The Backend SignInToken object |
 | [docs/reference/backend/types/backend-testing-token.md](https://clerk.com/docs/reference/backend/types/backend-testing-token.md) | The Backend TestingToken object |
+| [docs/reference/backend/types/backend-user-search-metadata-filter.md](https://clerk.com/docs/reference/backend/types/backend-user-search-metadata-filter.md) | The Backend UserSearchMetadataFilter object |
 | [docs/reference/backend/types/backend-user.md](https://clerk.com/docs/reference/backend/types/backend-user.md) | The Backend User object |
 | [docs/reference/backend/types/backend-verification.md](https://clerk.com/docs/reference/backend/types/backend-verification.md) | The Backend Verification object |
 | [docs/reference/backend/types/backend-waitlist-entry.md](https://clerk.com/docs/reference/backend/types/backend-waitlist-entry.md) | The Backend WaitlistEntry object |
@@ -2322,12 +2331,14 @@ Pages: 2800
 | [docs/reference/backend/user/get-count.md](https://clerk.com/docs/reference/backend/user/get-count.md) | getCount() |
 | [docs/reference/backend/user/get-organization-invitation-list.md](https://clerk.com/docs/reference/backend/user/get-organization-invitation-list.md) | getOrganizationInvitationList() |
 | [docs/reference/backend/user/get-organization-membership-list.md](https://clerk.com/docs/reference/backend/user/get-organization-membership-list.md) | getOrganizationMembershipList() |
+| [docs/reference/backend/user/get-user-list-without-count.md](https://clerk.com/docs/reference/backend/user/get-user-list-without-count.md) | getUserListWithoutCount() |
 | [docs/reference/backend/user/get-user-list.md](https://clerk.com/docs/reference/backend/user/get-user-list.md) | getUserList() |
 | [docs/reference/backend/user/get-user-oauth-access-token.md](https://clerk.com/docs/reference/backend/user/get-user-oauth-access-token.md) | getUserOauthAccessToken() |
 | [docs/reference/backend/user/get-user.md](https://clerk.com/docs/reference/backend/user/get-user.md) | getUser() |
 | [docs/reference/backend/user/lock-user.md](https://clerk.com/docs/reference/backend/user/lock-user.md) | lockUser() |
 | [docs/reference/backend/user/remove-password.md](https://clerk.com/docs/reference/backend/user/remove-password.md) | removePassword() |
 | [docs/reference/backend/user/replace-user-metadata.md](https://clerk.com/docs/reference/backend/user/replace-user-metadata.md) | replaceUserMetadata() |
+| [docs/reference/backend/user/search-users.md](https://clerk.com/docs/reference/backend/user/search-users.md) | searchUsers() |
 | [docs/reference/backend/user/set-password-compromised.md](https://clerk.com/docs/reference/backend/user/set-password-compromised.md) | setPasswordCompromised() |
 | [docs/reference/backend/user/unban-user.md](https://clerk.com/docs/reference/backend/user/unban-user.md) | unbanUser() |
 | [docs/reference/backend/user/unlock-user.md](https://clerk.com/docs/reference/backend/user/unlock-user.md) | unlockUser() |

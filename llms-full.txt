@@ -1,6 +1,6 @@
 # Clerk — Full corpus (single-file)
 Source: https://clerk.com/docs/llms.txt
-Pages: 2800
+Pages: 2811
 
 ========================================================================
 
@@ -1665,6 +1665,269 @@ Verify that:
 - [ ] Your app's `versionCode` is older than the minimum, and is `1` or greater. Clerk doesn't check builds without a `versionCode`.
 - [ ] Your app uses Clerk Android SDK `1.4.0` or later and includes `com.clerk:clerk-android-ui`. Earlier SDK versions don't send the app's package name or version, so Clerk doesn't block their requests or show an update screen.
 - [ ] If you use Clerk's update screen, your app doesn't call `withUpdateRequiredViewDisabled()`.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/android/guides/development/native-to-web.md
+
+========================================================================
+
+# Open your web app signed in from a native app
+
+When a signed-in user of your native application opens a page of your web app, the page normally loads signed out, and the user has to sign in again. Native to Web SSO signs them in for you. Clerk creates a one-time sign-in link for the page, and the WebView or browser opens it. The page then loads with the same user signed in.
+
+## Choose how to open the page
+
+The Clerk Android SDK has three methods for this on `Clerk.auth`. Each is a `suspend` function that returns a `ClerkResult`.
+
+- `loadInWebView(webView, destination)` loads the page in your `WebView`. Use it for web pages that are part of your app's screens, such as an account page.
+- `openInBrowser(destination)` opens the page in the user's default browser. Use it to send users to your full web app.
+- `prepareSessionTransfer(destination, presentation)` creates the link and leaves opening it to you. Use it only when neither of the other two fits.
+
+## Before you start
+
+> Native to Web SSO is free in development instances. In production, it requires the Pro or Business plan. See [pricing](https://clerk.com/pricing).
+
+1. In the Clerk Dashboard, navigate to the [**Native applications**](https://dashboard.clerk.com/~/native-applications) page.
+2. Enable the Native API, if it isn't already.
+3. Turn on **Native to Web SSO**. Until you do, Clerk can't create sign-in links and returns the `feature_not_enabled` error code.
+
+Then check the following requirements:
+
+- Your app uses Clerk Android SDK `1.5.0` or later. For more information, see [Install the SDK](https://clerk.com/docs/android/reference/native-mobile/installation.md).
+- Your web app uses Clerk with the same instance as your native app.
+- The `destination` you open is an absolute URL. Outside development instances, it must use HTTPS. In production, it must share a root domain with one of your Clerk instance's domains.
+- The user is signed in to your native app. Sessions with pending [session tasks](https://clerk.com/docs/guides/configure/session-tasks.md?sdk=android) can't be transferred.
+
+## Show a web page in a WebView
+
+Call `loadInWebView()` with your `WebView` and the page to open. The WebView first loads a Clerk page that signs the user in, and then redirects to `destination`. The method succeeds once that load starts, before the web page signs the user in.
+
+The method doesn't change your WebView, so set it up first:
+
+- Set `settings.javaScriptEnabled` to `true`. Clerk's sign-in page runs a script.
+- Set a `WebViewClient`. Without one, the WebView hands the redirect to `destination` to the system browser, and the page opens outside your app.
+
+To detect a failed sign-in, check each URL in `WebViewClient.shouldOverrideUrlLoading()` for the `__clerk_status` query parameter. `onPageFinished()` misses it when `destination` redirects again, such as to its own sign-in page.
+
+filename: AccountWebView\.kt
+```kotlin
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.viewinterop.AndroidView
+import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.errorMessage
+import com.clerk.api.network.serialization.onFailure
+import kotlinx.coroutines.launch
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun AccountWebView() {
+  val scope = rememberCoroutineScope()
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+
+  val message = errorMessage
+  if (message != null) {
+    Text(message)
+    return
+  }
+
+  AndroidView(
+    factory = { context ->
+      WebView(context).apply {
+        settings.javaScriptEnabled = true
+        webViewClient = object : WebViewClient() {
+          override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url
+            if (url.isHierarchical && url.getQueryParameter("__clerk_status") == "session_transfer_failed") {
+              errorMessage = "Sign-in failed: ${url.getQueryParameter("__clerk_error_code")}"
+            }
+            return false
+          }
+        }
+        scope.launch {
+          Clerk.auth.loadInWebView(this@apply, "https://app.example.com/account")
+            .onFailure { errorMessage = it.errorMessage }
+        }
+      }
+    },
+  )
+}
+```
+
+### Clear the WebView's cookies when the user changes
+
+The WebView keeps its cookies after the user signs out of your app. Clerk usually ends the web session along with the app's session, except in the cases listed under [Sign-out](https://clerk.com/docs/android/guides/development/native-to-web.md#sign-out). When the WebView still holds the previous user's web session, the sign-in fails with the `other_user_signed_in` error code.
+
+To start each user with a clean WebView, clear the cookies when the user signs out or a different user signs in. Android WebViews share one cookie store, so this signs out every WebView in your app. Wait for the callback before you load the WebView for the next user.
+
+```kotlin
+CookieManager.getInstance().removeAllCookies {
+  CookieManager.getInstance().flush()
+}
+```
+
+## Open a web page in the browser
+
+Call `openInBrowser()` with the page to open:
+
+filename: OpenOnWebButton.kt
+```kotlin
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.errorMessage
+import com.clerk.api.network.serialization.onFailure
+import kotlinx.coroutines.launch
+
+@Composable
+fun OpenOnWebButton() {
+  val scope = rememberCoroutineScope()
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+
+  Column {
+    Button(
+      onClick = {
+        scope.launch {
+          Clerk.auth.openInBrowser("https://app.example.com/settings")
+            .onFailure { errorMessage = it.errorMessage }
+        }
+      },
+    ) {
+      Text("Open on web")
+    }
+    errorMessage?.let { Text(it) }
+  }
+}
+```
+
+The SDK's intent matches only browsers, so the link opens in a browser even when your app has a verified App Link for your Frontend API host.
+
+### Handle a failed sign-in on the web
+
+`openInBrowser()` succeeds once it asks the browser to open the link, before the web page signs the user in. If the sign-in fails, your app isn't notified.
+
+The browser lands on `destination`, or on the Home URL set in the Clerk Dashboard if the link isn't valid. The page usually loads signed out. For `other_user_signed_in` and `impersonation_in_progress`, Clerk leaves the browser's sessions as they were, so the page stays signed in as the other user or in the impersonation session. Either page gets the following query parameters:
+
+- `__clerk_status` is `session_transfer_failed`.
+- `__clerk_error_code` is the reason, such as `expired` or `other_user_signed_in`.
+
+Check for these parameters on your web page to show the user a message or a sign-in prompt. For the possible codes, see [the web sign-in error codes](https://clerk.com/docs/android/guides/development/native-to-web.md#web-sign-in-error-codes).
+
+## Open the link yourself
+
+`prepareSessionTransfer()` returns a `SessionTransfer` with the link in `url` and its expiration in `expiresAt`, in milliseconds since the Unix epoch. Set `presentation` to `SessionTransferPresentation.WEB_VIEW` for a `WebView` that your app renders, or `SessionTransferPresentation.BROWSER` for a browser. Each call creates a new link.
+
+To load the link in your `WebView`:
+
+```kotlin
+scope.launch {
+  Clerk.auth.prepareSessionTransfer("https://app.example.com/reports", SessionTransferPresentation.WEB_VIEW)
+    .onSuccess { transfer -> webView.loadUrl(transfer.url.toString()) }
+    .onFailure { errorMessage = it.errorMessage }
+}
+```
+
+To open the link in a browser, set `Intent.EXTRA_REFERRER` to your app's `android-app://` URI. Otherwise the sign-in fails with the `cross_site_request` error code. Also set a selector that only browsers match, as `openInBrowser()` does, so that an App Link can't open the link in your app:
+
+```kotlin
+scope.launch {
+  Clerk.auth.prepareSessionTransfer("https://app.example.com/reports", SessionTransferPresentation.BROWSER)
+    .onSuccess { transfer ->
+      val intent = Intent(Intent.ACTION_VIEW, transfer.url).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${context.packageName}"))
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        selector = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
+      }
+      try {
+        context.startActivity(intent)
+      } catch (e: ActivityNotFoundException) {
+        errorMessage = "No browser could open the link."
+      }
+    }
+    .onFailure { errorMessage = it.errorMessage }
+}
+```
+
+## Sign-out
+
+When the app's session ends, Clerk also ends the web sessions that its links created. This happens when the user signs out of your app or when you revoke the app's session.
+
+Some web sessions stay signed in:
+
+- If the browser was already signed in as the same user, the link may keep that existing session. Ending the app's session doesn't end it.
+- When a new sign-in replaces the app's session, such as in single-session mode or with [hosted authentication](https://clerk.com/docs/android/guides/account-portal/hosted-auth.md), Clerk doesn't end the web sessions. They still expire when the app's session would have.
+
+## Keep the link secret
+
+The sign-in link signs in anyone who opens it. It works once, within 60 seconds.
+
+- `openInBrowser()` never exposes the link.
+- `loadInWebView()` loads the link in your `WebView`, so your `WebViewClient` callbacks receive it, such as the `url` in `onPageStarted()`. Don't log or store the URLs they receive.
+- If you use `prepareSessionTransfer()`, open `url` once and don't log or store it. `SessionTransfer.toString()` leaves the link out, so printing the transfer doesn't reveal it.
+
+## Handle errors
+
+When a method fails, read the error code from the failure:
+
+```kotlin
+.onFailure { failure ->
+  when (failure.error?.errors?.firstOrNull()?.code) {
+    "signed_out" -> navigateToSignIn()
+    else -> showError(failure.errorMessage)
+  }
+}
+```
+
+The SDK sets the following codes before or while opening the link:
+
+| Code                  | Description                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_arguments`   | `destination` isn't an absolute HTTP or HTTPS URL.                                                                                                                     |
+| `signed_out`          | The app has no active session. A session with pending [session tasks](https://clerk.com/docs/guides/configure/session-tasks.md?sdk=android) also counts as signed out. |
+| `session_changed`     | The active session changed before the link opened.                                                                                                                     |
+| `browser_unavailable` | No browser could open the link.                                                                                                                                        |
+
+When Clerk refuses to create the link, the code is the first one that Clerk returned. For example, `feature_not_enabled` means **Native to Web SSO** is turned off on the Clerk Dashboard's [**Native applications**](https://dashboard.clerk.com/~/native-applications) page. Network failures, unexpected responses, and calls to `openInBrowser()` before Clerk is initialized have no code.
+
+For more information, see [Error handling](https://clerk.com/docs/android/guides/development/custom-flows/error-handling.md).
+
+### Web sign-in error codes
+
+When the sign-in on the web fails, `__clerk_error_code` is one of the following codes:
+
+| Code                        | Description                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_token`             | The link isn't valid.                                                                                                                                         |
+| `expired`                   | The link expired before anyone opened it. Links work for up to 60 seconds.                                                                                    |
+| `already_used`              | Someone already opened the link. Each link works once.                                                                                                        |
+| `source_session_invalid`    | The app's session ended, or the user can no longer sign in, such as when they're banned or locked.                                                            |
+| `impersonation_in_progress` | The browser is signed in to an [impersonation](https://clerk.com/docs/guides/users/impersonation.md?sdk=android) session. It stays in that session.           |
+| `other_user_signed_in`      | The browser is signed in only as a different user. It stays signed in as that user.                                                                           |
+| `cross_site_request`        | The browser didn't treat the link as a direct navigation. On Android, this happens when the intent that opens the link doesn't name your app as the referrer. |
 
 ---
 
@@ -58711,6 +58974,161 @@ Release a version of your app that uses `@clerk/expo` 4.15.0 or later, and the l
 
 ========================================================================
 
+# docs/expo/guides/development/native-to-web.md
+
+========================================================================
+
+# Open your web app signed in from a native app
+
+When a signed-in user of your native app opens a page of your web app, the page normally loads signed out, and the user has to sign in again. Native to Web SSO signs them in for you. Clerk creates a one-time sign-in link for the page, and the WebView or browser opens it. The page then loads with the same user signed in.
+
+## Choose how to open the page
+
+The Expo SDK exports three functions for this from `@clerk/expo/native-to-web`:
+
+- [useAuthenticatedWebView()](https://clerk.com/docs/expo/reference/native-hooks/use-authenticated-web-view.md) shows the page in a `react-native-webview` `<WebView>` inside your app. Use it for web pages that are part of your app's screens, such as an account page.
+- [openInBrowser()](https://clerk.com/docs/expo/reference/open-in-browser.md) opens the page in the device's default browser. Use it to send users to your full web app.
+- [prepareSessionTransfer()](https://clerk.com/docs/expo/reference/prepare-session-transfer.md) creates the link and leaves opening it to you. Use it only when neither of the other two fits.
+
+## Before you start
+
+> Native to Web SSO is free in development instances. In production, it requires the Pro or Business plan. See [pricing](https://clerk.com/pricing).
+
+1. In the Clerk Dashboard, navigate to the [**Native applications**](https://dashboard.clerk.com/~/native-applications) page.
+2. Enable the Native API, if it isn't already.
+3. Turn on **Native to Web SSO**. Until you do, Clerk can't create sign-in links and returns the `feature_not_enabled` error code.
+
+Then check the following requirements:
+
+- Your native app uses `@clerk/expo` 4.17.0 or later.
+- Your web app uses Clerk with the same instance as your native app.
+- The `destination` you open is an absolute URL. Outside development instances, it must use HTTPS. In production, it must share a root domain with one of your Clerk instance's domains.
+- The user is signed in to your native app. Sessions with pending [session tasks](https://clerk.com/docs/guides/configure/session-tasks.md?sdk=expo) can't be transferred.
+
+## Show a web page in a WebView
+
+Install `react-native-webview`:
+
+filename: terminal
+```sh
+npx expo install react-native-webview
+```
+
+Call `useAuthenticatedWebView()` in the screen that shows the page, and spread its `webViewProps` onto `<WebView>`. Render the WebView as soon as `webViewProps` is set. It loads Clerk's sign-in page before `destination`, so cover it with a loading overlay until `status` is `'ready'`.
+
+filename: app/(home)/account.tsx
+```tsx
+import { useAuthenticatedWebView } from '@clerk/expo/native-to-web'
+import { Redirect } from 'expo-router'
+import { ActivityIndicator, Button, StyleSheet, View } from 'react-native'
+import { WebView } from 'react-native-webview'
+
+export default function AccountScreen() {
+  const web = useAuthenticatedWebView({ destination: 'https://app.example.com/account' })
+
+  if (web.status === 'signed-out') return <Redirect href="/sign-in" />
+  if (web.status === 'error') return <Button title="Try again" onPress={web.retry} />
+
+  return (
+    <View style={{ flex: 1 }}>
+      {web.webViewProps && <WebView {...web.webViewProps} style={{ flex: 1 }} />}
+      {web.status !== 'ready' && <ActivityIndicator style={StyleSheet.absoluteFill} />}
+    </View>
+  )
+}
+```
+
+Pass your own WebView callbacks, such as `onShouldStartLoadWithRequest`, to the hook rather than to `<WebView>`. Setting them on `<WebView>` replaces Clerk's handlers.
+
+### Clear the WebView's cookies when the user changes
+
+The WebView keeps its cookies when the user signs out of your app. Clerk ends the web sessions that the app's links created once the app's session ends, except in the cases listed under [Sign-out](https://clerk.com/docs/expo/guides/development/native-to-web.md#sign-out). When the WebView still holds the previous user's web session, the hook fails with the `other_user_signed_in` error code.
+
+To start each user with a clean WebView, render it with the `incognito` prop:
+
+- On iOS, the WebView keeps its cookies in memory only, and discards them when it unmounts. Don't combine `incognito` with `sharedCookiesEnabled`, which copies cookies between the WebView and your app's shared cookie storage.
+- On Android, the WebView clears cookies when it mounts. Android WebViews share one cookie store, so this can sign users out of other WebViews in your app that rely on those cookies. The cookies stay after the WebView unmounts, until the next clear.
+
+If your WebView needs to keep cookies between visits, or the cookies must not stay on an Android device after sign-out, clear them with a cookie manager such as [`@react-native-cookies/cookies`](https://github.com/react-native-cookies/cookies) when the user signs out or a different user signs in. On iOS, call `clearAll(true)` to clear the WebView's cookies, and also `clearAll()` if you set `sharedCookiesEnabled`, which copies cookies into your app's shared cookie storage. Both `clearAll(true)` on iOS and `clearAll()` on Android clear every cookie that your WebViews share, which can sign users out of other WebViews in your app. Wait for the clear to finish before you show the WebView to the next user, or call `retry()` after it finishes.
+
+## Open a web page in the browser
+
+On Android, install `expo-intent-launcher` and `expo-application`. iOS doesn't need any extra packages.
+
+filename: terminal
+```sh
+npx expo install expo-intent-launcher expo-application
+```
+
+> On Android, the sign-in link opens in your app instead of the browser if your app has a verified App Link that matches it. The link's path is `/v1/session_transfers/redeem` on your Frontend API URL. The intent filter in the [passkeys setup](https://clerk.com/docs/expo/reference/passkeys.md) matches every path on that host, so it matches the link, and the user isn't signed in on the web.
+>
+> To fix this, narrow the intent filter with `pathPrefix` or `pathPattern` to the paths that your app handles, or remove it if your app doesn't open links on that host. Keep your Android app registered on the [**Native applications**](https://dashboard.clerk.com/~/native-applications) page, which serves the `assetlinks.json` file.
+
+Call `openInBrowser()` with the page to open:
+
+filename: components/open-on-web-button.tsx
+```tsx
+import { isSessionTransferError, openInBrowser } from '@clerk/expo/native-to-web'
+import { router } from 'expo-router'
+import { Alert, Button } from 'react-native'
+
+export function OpenOnWebButton() {
+  const onPress = async () => {
+    try {
+      await openInBrowser({ destination: 'https://app.example.com/settings' })
+    } catch (error) {
+      if (isSessionTransferError(error) && error.code === 'signed_out') {
+        router.replace('/sign-in')
+        return
+      }
+      Alert.alert('Could not open the web app')
+    }
+  }
+
+  return <Button title="Open on web" onPress={onPress} />
+}
+```
+
+### Handle a failed sign-in on the web
+
+`openInBrowser()` resolves after it starts opening the link. It doesn't wait for the web page to sign the user in, and if the sign-in fails, your app isn't notified.
+
+The browser lands on `destination`, or on the Home URL set in the Clerk Dashboard if the link isn't valid. The page usually loads signed out. For `other_user_signed_in` and `impersonation_in_progress`, Clerk leaves the browser's sessions as they were, so the page stays signed in as the other user or in the impersonation session. Either page gets the following query parameters:
+
+- `__clerk_status` is `session_transfer_failed`.
+- `__clerk_error_code` is the reason, such as `expired` or `other_user_signed_in`.
+
+Check for these parameters on your web page to show the user a message or a sign-in prompt. For the possible codes, see [the error codes](https://clerk.com/docs/expo/reference/is-session-transfer-error.md#error-codes). `useAuthenticatedWebView()` checks them for you and sets `status` to `'error'`.
+
+## Sign-out
+
+When the app's session ends, Clerk also ends the web sessions that its links created. This happens when the user signs out of your app or when you revoke the app's session.
+
+Some web sessions stay signed in:
+
+- If the browser was already signed in as the same user, the link may keep that existing session. Ending the app's session doesn't end it.
+- When a new sign-in replaces the app's session, such as in single-session mode or with [hosted authentication](https://clerk.com/docs/expo/guides/account-portal/hosted-auth.md), Clerk doesn't end the web sessions. They still expire when the app's session would have.
+
+## Keep the link secret
+
+The sign-in link signs in anyone who opens it. It works once, within 60 seconds.
+
+- `openInBrowser()` never exposes the link.
+- `useAuthenticatedWebView()` passes the link to the WebView in `webViewProps`, so don't log or store those props.
+- If you use `prepareSessionTransfer()`, open the link once and don't log or store it.
+
+## Handle errors
+
+Every function reports failures as a `SessionTransferError`. Use [isSessionTransferError()](https://clerk.com/docs/expo/reference/is-session-transfer-error.md) to detect it, and branch on its `code`. For example, `signed_out` means the app has no active session, so send the user to sign in.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/expo/guides/development/webhooks/billing.md
 
 ========================================================================
@@ -62171,6 +62589,93 @@ const styles = StyleSheet.create({
 
 ========================================================================
 
+# docs/expo/reference/is-session-transfer-error.md
+
+========================================================================
+
+# isSessionTransferError()
+
+The `isSessionTransferError()` function returns `true` when an error is a [SessionTransferError](https://clerk.com/docs/expo/reference/is-session-transfer-error.md#sessiontransfererror). Use it to branch on the error's `code` when [openInBrowser()](https://clerk.com/docs/expo/reference/open-in-browser.md) or [prepareSessionTransfer()](https://clerk.com/docs/expo/reference/prepare-session-transfer.md) rejects. [useAuthenticatedWebView()](https://clerk.com/docs/expo/reference/native-hooks/use-authenticated-web-view.md) returns its `SessionTransferError` in `error` instead of throwing it.
+
+Import the function from the `@clerk/expo/native-to-web` subpath:
+
+```tsx
+import { isSessionTransferError } from '@clerk/expo/native-to-web'
+```
+
+## Usage
+
+`isSessionTransferError()` has the following function signature:
+
+```ts
+function isSessionTransferError(error: unknown): error is SessionTransferError
+```
+
+## Example
+
+The following example sends a signed-out user to the sign-in screen when the web app can't open.
+
+```ts
+import { isSessionTransferError, openInBrowser } from '@clerk/expo/native-to-web'
+import { router } from 'expo-router'
+
+try {
+  await openInBrowser({ destination: 'https://app.example.com/settings' })
+} catch (error) {
+  if (isSessionTransferError(error) && error.code === 'signed_out') {
+    router.replace('/sign-in')
+  }
+}
+```
+
+## `SessionTransferError`
+
+Every native-to-web function reports failures as a `SessionTransferError`. It's an `Error` with the following additional properties:
+
+| Name   | Type                     | Description                                                                                                                                            |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| cause? | unknown                  | The original error. When the Clerk API refuses to create the link, it's the original ClerkAPIResponseError, so you can read its status and retryAfter. |
+| code   | SessionTransferErrorCode | Why the session transfer failed. See the error codes.                                                                                                  |
+| name   | 'SessionTransferError'   | The name of the error.                                                                                                                                 |
+
+### Error codes
+
+The SDK sets the following codes while creating or opening the link:
+
+| Code                   | Description                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsupported_platform` | The app is running on the web. Session transfer only works in native apps.                                                                                          |
+| `clerk_not_loaded`     | Clerk hasn't finished loading.                                                                                                                                      |
+| `signed_out`           | The app has no active session. A session with pending [session tasks](https://clerk.com/docs/guides/configure/session-tasks.md?sdk=expo) also counts as signed out. |
+| `invalid_destination`  | `destination` isn't an absolute HTTP or HTTPS URL.                                                                                                                  |
+| `missing_dependency`   | A package that the function needs on Android isn't installed. The error message names the package.                                                                  |
+| `browser_unavailable`  | The operating system couldn't open the link.                                                                                                                        |
+| `load_failed`          | The WebView couldn't load Clerk's sign-in page or the page it redirected to.                                                                                        |
+| `network_error`        | Clerk couldn't be reached, or didn't respond within 20 seconds.                                                                                                     |
+| `unexpected_response`  | Clerk returned a response that the SDK didn't expect.                                                                                                               |
+
+When the Clerk API refuses to create the link, `code` is the first error code that the API returned. For example, `feature_not_enabled` means **Native to Web SSO** is turned off on the Clerk Dashboard's [**Native applications**](https://dashboard.clerk.com/~/native-applications) page.
+
+When the sign-in on the web fails, `code` is the `__clerk_error_code` that Clerk redirected with. Only `useAuthenticatedWebView()` can report these codes. They include the following:
+
+| Code                        | Description                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_token`             | The link isn't valid.                                                                                                                                         |
+| `expired`                   | The link expired before anyone opened it. Links work for up to 60 seconds.                                                                                    |
+| `already_used`              | Someone already opened the link. Each link works once.                                                                                                        |
+| `source_session_invalid`    | The app's session ended, or the user can no longer sign in, such as when they're banned or locked.                                                            |
+| `impersonation_in_progress` | The browser is signed in to an [impersonation](https://clerk.com/docs/guides/users/impersonation.md?sdk=expo) session. It stays in that session.              |
+| `other_user_signed_in`      | The browser is signed in only as a different user. It stays signed in as that user.                                                                           |
+| `cross_site_request`        | The browser didn't treat the link as a direct navigation. On Android, this happens when the intent that opens the link doesn't name your app as the referrer. |
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/expo/reference/native-components/auth-view.md
 
 ========================================================================
@@ -63089,6 +63594,124 @@ export default function SignInScreen() {
 ```
 
 To learn how a prebuilt authentication flow can enroll a trusted device and sign in a returning user with biometrics, see the [biometric sign-in guide](https://clerk.com/docs/expo/guides/development/custom-flows/authentication/biometric-sign-in.md).
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/expo/reference/native-hooks/use-authenticated-web-view.md
+
+========================================================================
+
+# useAuthenticatedWebView()
+
+The `useAuthenticatedWebView()` hook shows a page of your web app in a [`react-native-webview`](https://github.com/react-native-webview/react-native-webview) `<WebView>` with the native app's user already signed in. It creates a one-time sign-in link for the page when it mounts, and returns props to spread onto `<WebView>`. Call it in the screen that shows the WebView.
+
+For setup steps, see [Open your web app signed in from a native app](https://clerk.com/docs/expo/guides/development/native-to-web.md).
+
+## Installation
+
+This hook requires `react-native-webview`:
+
+filename: terminal
+```bash
+npx expo install react-native-webview
+```
+
+Then, import the hook from the `@clerk/expo/native-to-web` subpath:
+
+```tsx
+import { useAuthenticatedWebView } from '@clerk/expo/native-to-web'
+```
+
+## Parameters
+
+`useAuthenticatedWebView()` accepts the following parameters (`UseAuthenticatedWebViewParams`):
+
+| Name                          | Type                                          | Description                                                                                                                                                                                                   |
+| ----------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| destination                   | string                                        | The page to open, as an absolute URL. Outside development instances, it must use HTTPS. In production, it must share a root domain with one of your Clerk instance's domains. Changing it creates a new link. |
+| onError?                      | WebViewProps['onError']                      | Called when a page fails to load.                                                                                                                                                                             |
+| onHttpError?                  | WebViewProps['onHttpError']                  | Called when a page responds with an HTTP error status.                                                                                                                                                        |
+| onLoadEnd?                    | WebViewProps['onLoadEnd']                    | Called when the WebView finishes loading a page, whether it succeeded or failed.                                                                                                                              |
+| onLoadStart?                  | WebViewProps['onLoadStart']                  | Called when the WebView starts loading a page.                                                                                                                                                                |
+| onShouldStartLoadWithRequest? | WebViewProps['onShouldStartLoadWithRequest'] | Called before the WebView navigates. Return false to block the navigation. Clerk's sign-in page always loads.                                                                                                 |
+
+The WebView callbacks use the types from `react-native-webview`. They receive events for every page except Clerk's sign-in page, which carries the one-time link.
+
+> Pass your WebView callbacks to the hook, not to `<WebView>`. Setting `onLoadStart`, `onLoadEnd`, `onHttpError`, `onError`, or `onShouldStartLoadWithRequest` on `<WebView>` after the spread replaces Clerk's handlers, and the hook can't tell when the user is signed in.
+
+## Returns
+
+`useAuthenticatedWebView()` returns an object with the following properties (`AuthenticatedWebView`):
+
+| Name                                                                            | Type                                                                                                                                                                    | Description                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| error                                                                           | SessionTransferError | null                                                                                                                                            | The reason for the failure, set while status is 'error'.                                                                                                                                                          |
+| retry()                                                                         | () => void                                                                                                                                                              | Creates a new sign-in link. Call it from your error view.                                                                                                                                                         |
+| 'preparing': Clerk is creating the sign-in link. There's nothing to render yet. | 'loading': webViewProps is set and the WebView is on Clerk's sign-in page. Render the WebView under a loading overlay, because the page must load to finish signing in. |                                                                                                                                                                                                                   |
+| webViewProps                                                                    | AuthenticatedWebViewProps | null                                                                                                                                       | The props to spread onto <WebView>, set while status is 'loading' or 'ready'. They include the WebView's source and its load callbacks. The source carries the one-time link, so never log or store these props. |
+
+## Examples
+
+### Show a web page signed in
+
+The following example shows the account page of a web app. It renders the WebView as soon as `webViewProps` is set, and covers it with a spinner until `status` is `'ready'`.
+
+filename: app/(home)/account.tsx
+```tsx
+import { useAuthenticatedWebView } from '@clerk/expo/native-to-web'
+import { Redirect } from 'expo-router'
+import { ActivityIndicator, Button, StyleSheet, View } from 'react-native'
+import { WebView } from 'react-native-webview'
+
+export default function AccountScreen() {
+  const web = useAuthenticatedWebView({ destination: 'https://app.example.com/account' })
+
+  if (web.status === 'signed-out') return <Redirect href="/sign-in" />
+  if (web.status === 'error') return <Button title="Try again" onPress={web.retry} />
+
+  return (
+    <View style={{ flex: 1 }}>
+      {web.webViewProps && <WebView {...web.webViewProps} style={{ flex: 1 }} />}
+      {web.status !== 'ready' && <ActivityIndicator style={StyleSheet.absoluteFill} />}
+    </View>
+  )
+}
+```
+
+### Open links to other sites in the browser
+
+The following example keeps pages of the web app in the WebView, and opens links to other sites in the browser.
+
+```tsx
+import { useAuthenticatedWebView } from '@clerk/expo/native-to-web'
+import { Linking } from 'react-native'
+
+const web = useAuthenticatedWebView({
+  destination: 'https://app.example.com/account',
+  onShouldStartLoadWithRequest: ({ isTopFrame, url }) => {
+    if (isTopFrame === false || new URL(url).origin === 'https://app.example.com') return true
+    void Linking.openURL(url)
+    return false
+  },
+})
+```
+
+## Clear the WebView's cookies when the user changes
+
+The WebView keeps its cookies when the user signs out of your app. Clerk ends the web sessions that the app's links created once the app's session ends, except in the cases listed under [Sign-out](https://clerk.com/docs/expo/guides/development/native-to-web.md#sign-out). When the WebView still holds the previous user's web session, the hook fails with the `other_user_signed_in` error code.
+
+To start each user with a clean WebView, render it with the `incognito` prop:
+
+- On iOS, the WebView keeps its cookies in memory only, and discards them when it unmounts. Don't combine `incognito` with `sharedCookiesEnabled`, which copies cookies between the WebView and your app's shared cookie storage.
+- On Android, the WebView clears cookies when it mounts. Android WebViews share one cookie store, so this can sign users out of other WebViews in your app that rely on those cookies. The cookies stay after the WebView unmounts, until the next clear.
+
+If your WebView needs to keep cookies between visits, or the cookies must not stay on an Android device after sign-out, clear them with a cookie manager such as [`@react-native-cookies/cookies`](https://github.com/react-native-cookies/cookies) when the user signs out or a different user signs in. On iOS, call `clearAll(true)` to clear the WebView's cookies, and also `clearAll()` if you set `sharedCookiesEnabled`, which copies cookies into your app's shared cookie storage. Both `clearAll(true)` on iOS and `clearAll()` on Android clear every cookie that your WebViews share, which can sign users out of other WebViews in your app. Wait for the clear to finish before you show the WebView to the next user, or call `retry()` after it finishes.
 
 ---
 
@@ -68607,6 +69230,96 @@ function verifyTOTP(params: VerifyTOTPParams): Promise<TOTPResource>
 
 ========================================================================
 
+# docs/expo/reference/open-in-browser.md
+
+========================================================================
+
+# openInBrowser()
+
+The `openInBrowser()` function opens a page of your web app in the device's default browser with the native app's user already signed in.
+
+> On Android, the sign-in link opens in your app instead of the browser if your app has a verified App Link that matches it. The link's path is `/v1/session_transfers/redeem` on your Frontend API URL. The intent filter in the [passkeys setup](https://clerk.com/docs/expo/reference/passkeys.md) matches every path on that host, so it matches the link, and the user isn't signed in on the web.
+>
+> To fix this, narrow the intent filter with `pathPrefix` or `pathPattern` to the paths that your app handles, or remove it if your app doesn't open links on that host. Keep your Android app registered on the [**Native applications**](https://dashboard.clerk.com/~/native-applications) page, which serves the `assetlinks.json` file.
+
+For setup steps, see [Open your web app signed in from a native app](https://clerk.com/docs/expo/guides/development/native-to-web.md).
+
+## Installation
+
+On Android, this function requires `expo-intent-launcher` and `expo-application`. iOS doesn't need any extra packages.
+
+filename: terminal
+```bash
+npx expo install expo-intent-launcher expo-application
+```
+
+Without `expo-intent-launcher`, the function rejects with the `missing_dependency` error code on Android.
+
+Then, import the function from the `@clerk/expo/native-to-web` subpath:
+
+```tsx
+import { openInBrowser } from '@clerk/expo/native-to-web'
+```
+
+## Usage
+
+`openInBrowser()` has the following function signature:
+
+```ts
+function openInBrowser(params: OpenInBrowserParams): Promise<void>
+```
+
+### Parameters
+
+`openInBrowser()` accepts the following parameters (`OpenInBrowserParams`):
+
+| Name        | Type   | Description                                                                                                                                                                   |
+| ----------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| destination | string | The page to open, as an absolute URL. Outside development instances, it must use HTTPS. In production, it must share a root domain with one of your Clerk instance's domains. |
+
+### Returns
+
+`openInBrowser()` returns a `Promise` that resolves after it starts opening the sign-in link. It doesn't wait for the web page to sign the user in, and if the sign-in fails on the web, your app isn't notified. See [how to handle a failed sign-in on the web](https://clerk.com/docs/expo/guides/development/native-to-web.md#handle-a-failed-sign-in-on-the-web).
+
+The `Promise` rejects with a [SessionTransferError](https://clerk.com/docs/expo/reference/is-session-transfer-error.md#sessiontransfererror) when Clerk can't create the link, or when opening the link fails before the `Promise` resolves.
+
+Overlapping calls for the same `destination` share one link, so a double tap opens one browser tab.
+
+## Example
+
+The following example opens the settings page of a web app when the user selects **Open on web**. A signed-out user goes to the sign-in screen instead.
+
+filename: components/open-on-web-button.tsx
+```tsx
+import { isSessionTransferError, openInBrowser } from '@clerk/expo/native-to-web'
+import { router } from 'expo-router'
+import { Alert, Button } from 'react-native'
+
+export function OpenOnWebButton() {
+  const onPress = async () => {
+    try {
+      await openInBrowser({ destination: 'https://app.example.com/settings' })
+    } catch (error) {
+      if (isSessionTransferError(error) && error.code === 'signed_out') {
+        router.replace('/sign-in')
+        return
+      }
+      Alert.alert('Could not open the web app')
+    }
+  }
+
+  return <Button title="Open on web" onPress={onPress} />
+}
+```
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/expo/reference/overview.md
 
 ========================================================================
@@ -68893,6 +69606,89 @@ To learn how to deploy your Expo application, see the [dedicated guide](https://
 ## Usage
 
 To learn how to use passkeys in your Expo application, such as creating, deleting, and authenticating users with passkeys, see the [custom flow guide](https://clerk.com/docs/guides/development/custom-flows/authentication/passkeys.md?sdk=expo).
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/expo/reference/prepare-session-transfer.md
+
+========================================================================
+
+# prepareSessionTransfer()
+
+The `prepareSessionTransfer()` function creates a one-time link that signs the native app's user in on a page of your web app. Each call creates a new link.
+
+Use it only when you open the link yourself. For a WebView, use [useAuthenticatedWebView()](https://clerk.com/docs/expo/reference/native-hooks/use-authenticated-web-view.md) instead. For the default browser, use [openInBrowser()](https://clerk.com/docs/expo/reference/open-in-browser.md).
+
+> The link signs in anyone who opens it. Open it once, within 60 seconds, and never log or store it.
+
+For setup steps, see [Open your web app signed in from a native app](https://clerk.com/docs/expo/guides/development/native-to-web.md).
+
+Import the function from the `@clerk/expo/native-to-web` subpath:
+
+```tsx
+import { prepareSessionTransfer } from '@clerk/expo/native-to-web'
+```
+
+## Usage
+
+`prepareSessionTransfer()` has the following function signature:
+
+```ts
+function prepareSessionTransfer(params: PrepareSessionTransferParams): Promise<SessionTransfer>
+```
+
+### Parameters
+
+`prepareSessionTransfer()` accepts the following parameters (`PrepareSessionTransferParams`):
+
+| Name         | Type                   | Description                                                                                                                                                                   |
+| ------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| destination  | string                 | The page to open, as an absolute URL. Outside development instances, it must use HTTPS. In production, it must share a root domain with one of your Clerk instance's domains. |
+| presentation | 'webview' | 'browser' | Where you'll open the link. Use 'webview' for a WebView that your app renders, and 'browser' for the system browser or an in-app browser tab.                                 |
+
+### Returns
+
+`prepareSessionTransfer()` returns a `Promise` that resolves to an object with the following properties (`SessionTransfer`):
+
+| Name      | Type   | Description                                                                                                                                             |
+| --------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| expiresAt | Date   | When the link stops working.                                                                                                                            |
+| url       | string | The one-time sign-in link. It isn't enumerable, so JSON.stringify and object spread leave it out. Debuggers can still show it, so don't log the object. |
+
+The `Promise` rejects with a [SessionTransferError](https://clerk.com/docs/expo/reference/is-session-transfer-error.md#sessiontransfererror) when Clerk can't create the link.
+
+## Open the link on Android
+
+On Android, Clerk only accepts the link when the intent that opens it names your app as the referrer. Set `android.intent.extra.REFERRER_NAME` to `android-app://<your-package-name>` on that intent. Otherwise the sign-in fails with the `cross_site_request` error code.
+
+[`expo-web-browser`](https://docs.expo.dev/versions/latest/sdk/webbrowser/) Custom Tabs can't set the referrer, so they can't open the link. Use [openInBrowser()](https://clerk.com/docs/expo/reference/open-in-browser.md), which sets it for you.
+
+> On Android, the sign-in link opens in your app instead of the browser if your app has a verified App Link that matches it. The link's path is `/v1/session_transfers/redeem` on your Frontend API URL. The intent filter in the [passkeys setup](https://clerk.com/docs/expo/reference/passkeys.md) matches every path on that host, so it matches the link, and the user isn't signed in on the web.
+>
+> To fix this, narrow the intent filter with `pathPrefix` or `pathPattern` to the paths that your app handles, or remove it if your app doesn't open links on that host. Keep your Android app registered on the [**Native applications**](https://dashboard.clerk.com/~/native-applications) page, which serves the `assetlinks.json` file.
+
+## Example
+
+The following example opens the reports page of a web app in an in-app browser on iOS.
+
+```ts
+import { prepareSessionTransfer } from '@clerk/expo/native-to-web'
+import * as WebBrowser from 'expo-web-browser'
+
+const transfer = await prepareSessionTransfer({
+  destination: 'https://app.example.com/reports',
+  presentation: 'browser',
+})
+await WebBrowser.openBrowserAsync(transfer.url)
+```
+
+The in-app browser keeps its cookies separate from Safari, so the user is signed in only inside the in-app browser.
 
 ---
 
@@ -149139,6 +149935,30 @@ Each instance has separate protection settings. Enable a protection in your [dev
 
 ========================================================================
 
+# docs/guides/protect/sign-in-security/overview.md
+
+========================================================================
+
+# Sign-in security
+
+Sign-in security helps protect existing accounts from password guessing, stolen passwords, and account discovery. In the Clerk Dashboard, navigate to [**Sign-in security**](https://dashboard.clerk.com/~/protect/sign-in-security) under **Protect** to manage these settings. All three are included on every plan.
+
+| Setting                                                                                          | What it does                                                                                       | Default                                                 |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| [Lock accounts after failed sign-ins](https://clerk.com/docs/guides/protect/user-lockout.md)     | Locks an account after too many failed sign-in attempts.                                           | On for new applications.                                |
+| [Device Trust](https://clerk.com/docs/guides/protect/device-trust.md)                            | Requires a second factor for password sign-ins from a new device when the user hasn't enabled MFA. | On for applications created after November 14, 2025.    |
+| [Prevent user enumeration](https://clerk.com/docs/guides/protect/user-enumeration-protection.md) | Makes it harder to find out which email addresses and phone numbers have an account.               | Bulk protection is always on. You can switch to Strict. |
+
+For applications created before November 14, 2025, see [how to enable Device Trust](https://clerk.com/docs/guides/protect/device-trust.md#enable-device-trust).
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/guides/protect/system-protections/require-device-intelligence.md
 
 ========================================================================
@@ -155299,6 +156119,222 @@ Verify that:
 Clerk iOS SDK versions `1.0.0` through `1.6.x` send the app's version but don't show an update screen. When the app is below the minimum, their requests fail with the message "This version of the app is no longer supported. Update the app to continue."
 
 Release a version of your app that uses Clerk iOS SDK `1.7.0` or later, so that users who later fall below a minimum see the update screen.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/ios/guides/development/native-to-web.md
+
+========================================================================
+
+# Open your web app signed in from a native app
+
+When a signed-in user of your native app opens a page of your web app, the page normally loads signed out, and the user has to sign in again. Native to Web SSO signs them in for you. Clerk creates a one-time sign-in link for the page, and the web view or browser opens it. The page then loads with the same user signed in.
+
+## Choose how to open the page
+
+The Clerk iOS SDK has three methods for this on `clerk.auth`:
+
+- `loadInWebView()` loads the page in your `WKWebView`. Use it for web pages that are part of your app's screens, such as an account page.
+- `openInBrowser()` opens the page in the user's default browser. Use it to send users to your full web app. On macOS, it requires Clerk iOS SDK `1.7.4` or later.
+- `prepareSessionTransfer()` creates the link and leaves opening it to you. Use it only when neither of the other two fits.
+
+## Before you start
+
+> Native to Web SSO is free in development instances. In production, it requires the Pro or Business plan. See [pricing](https://clerk.com/pricing).
+
+1. In the Clerk Dashboard, navigate to the [**Native applications**](https://dashboard.clerk.com/~/native-applications) page.
+2. Enable the Native API, if it isn't already.
+3. Turn on **Native to Web SSO**. Until you do, Clerk can't create sign-in links and returns the `feature_not_enabled` error code.
+
+Then check the following requirements:
+
+- Your app uses Clerk iOS SDK `1.7.3` or later. The methods are in `ClerkKit` and aren't available on tvOS or watchOS. For more information, see [Install the SDK](https://clerk.com/docs/ios/reference/native-mobile/installation.md).
+- Your web app uses Clerk with the same instance as your native app.
+- The `destination` you open is an absolute URL. Outside development instances, it must use HTTPS. In production, it must share a root domain with one of your Clerk instance's domains.
+- The user is signed in to your native app. Sessions with pending [session tasks](https://clerk.com/docs/guides/configure/session-tasks.md?sdk=ios) can't be transferred.
+
+## Show a web page in a web view
+
+Call `loadInWebView()` with your `WKWebView` and the page to open. The web view first loads a Clerk page that signs the user in, and then redirects to `destination`. The method returns once that load starts, before the web page signs the user in.
+
+The method doesn't change your web view's delegates. To detect a failed sign-in, check each navigation in your `WKNavigationDelegate` for the `__clerk_status` query parameter.
+
+filename: AccountViewController.swift
+```swift
+import ClerkKit
+import UIKit
+import WebKit
+
+final class AccountViewController: UIViewController, WKNavigationDelegate {
+  private let webView = WKWebView()
+
+  override func loadView() {
+    webView.navigationDelegate = self
+    view = webView
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    Task {
+      do {
+        try await Clerk.shared.auth.loadInWebView(
+          webView,
+          destination: URL(string: "https://app.example.com/account")!
+        )
+      } catch {
+        showError(error)
+      }
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationAction: WKNavigationAction
+  ) async -> WKNavigationActionPolicy {
+    let queryItems = navigationAction.request.url
+      .flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+      .queryItems ?? []
+
+    if queryItems.contains(where: { $0.name == "__clerk_status" && $0.value == "session_transfer_failed" }) {
+      showSignInFailed(code: queryItems.first { $0.name == "__clerk_error_code" }?.value)
+    }
+    return .allow
+  }
+
+  private func showError(_ error: Error) {
+    // Show your own error view in place of the web view.
+  }
+
+  private func showSignInFailed(code: String?) {
+    // The page isn't signed in as the app's user. Show your own error view.
+  }
+}
+```
+
+### Clear the web view's data when the user changes
+
+The web view keeps its web session in its `WKWebsiteDataStore` after the user signs out of your app. Clerk usually ends the web session along with the app's session, but [not in every case](https://clerk.com/docs/ios/guides/development/native-to-web.md#sign-out). When the web view still holds the previous user's web session, the sign-in fails with the `other_user_signed_in` error code.
+
+To start each user with a clean web view, clear its data store when the user signs out or a different user signs in:
+
+```swift
+await WKWebsiteDataStore.default().removeData(
+  ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+  modifiedSince: .distantPast
+)
+```
+
+Every web view that doesn't set its own data store shares the default one, so clearing it can sign users out of your app's other web views.
+
+Or create a new web view for each user, with a new `WKWebViewConfiguration` and its own `WKWebsiteDataStore.nonPersistent()` data store. Don't reuse the configuration or the data store across users. The data store keeps its data in memory only, so the next user's web view starts empty.
+
+## Open a web page in the browser
+
+Call `openInBrowser()` with the page to open:
+
+filename: OpenOnWebButton.swift
+```swift
+import ClerkKit
+import SwiftUI
+
+struct OpenOnWebButton: View {
+  @Environment(Clerk.self) private var clerk
+  @State private var errorMessage: String?
+
+  var body: some View {
+    VStack {
+      Button("Open on web") {
+        Task { await openOnWeb() }
+      }
+      if let errorMessage {
+        Text(errorMessage)
+      }
+    }
+  }
+
+  private func openOnWeb() async {
+    do {
+      try await clerk.auth.openInBrowser(
+        destination: URL(string: "https://app.example.com/settings")!
+      )
+    } catch {
+      errorMessage = error.localizedDescription
+    }
+  }
+}
+```
+
+### Handle a failed sign-in on the web
+
+`openInBrowser()` returns once the system hands the link to the browser, before the web page signs the user in. If the sign-in fails, your app isn't notified.
+
+The browser lands on `destination`, or on the Home URL set in the Clerk Dashboard if the link isn't valid. The page usually loads signed out. For `other_user_signed_in` and `impersonation_in_progress`, Clerk leaves the browser's sessions as they were, so the page stays signed in as the other user or in the impersonation session. Either page gets the following query parameters:
+
+- `__clerk_status` is `session_transfer_failed`.
+- `__clerk_error_code` is the reason, such as `expired` or `other_user_signed_in`.
+
+Check for these parameters on your web page to show the user a message or a sign-in prompt. For the possible codes, see [the error codes](https://clerk.com/docs/ios/guides/development/native-to-web.md#error-codes).
+
+## Open the link yourself
+
+`prepareSessionTransfer()` returns a `SessionTransfer` with the link in `url` and its expiration in `expiresAt`. Set `presentation` to `.webView` for a web view that your app renders, or `.browser` for a browser. Each call creates a new link.
+
+```swift
+let transfer = try await clerk.auth.prepareSessionTransfer(
+  destination: URL(string: "https://app.example.com/reports")!,
+  presentation: .webView
+)
+webView.load(URLRequest(url: transfer.url))
+```
+
+Use `openInBrowser()` rather than `SFSafariViewController` to open the link in a browser. `SFSafariViewController` keeps its cookies separate from the user's browser, so the user is signed in only inside it.
+
+## Sign-out
+
+When the app's session ends, Clerk also ends the web sessions that its links created. This happens when the user signs out of your app or when you revoke the app's session.
+
+Some web sessions stay signed in:
+
+- If the browser was already signed in as the same user, the link may keep that existing session. Ending the app's session doesn't end it.
+- When a new sign-in replaces the app's session, such as in single-session mode or with [hosted authentication](https://clerk.com/docs/ios/guides/account-portal/hosted-auth.md), Clerk doesn't end the web sessions. They still expire when the app's session would have.
+
+## Keep the link secret
+
+The sign-in link signs in anyone who opens it. It works once, within 60 seconds.
+
+- `openInBrowser()` never exposes the link.
+- `loadInWebView()` loads the link in your web view, so your `WKNavigationDelegate` sees it. Don't log or store the URLs that it receives.
+- If you use `prepareSessionTransfer()`, open `url` once and don't log or store it. `SessionTransfer` leaves the link out of its descriptions, so printing the transfer doesn't reveal it.
+
+## Handle errors
+
+The methods throw the following errors:
+
+- A `ClerkClientError` before any network request, when the user isn't signed in or `destination` isn't an absolute HTTP or HTTPS URL.
+- A `ClerkAPIError` when Clerk refuses to create the link. Its `code` is the first error code that Clerk returned. For example, `feature_not_enabled` means **Native to Web SSO** is turned off on the Clerk Dashboard's [**Native applications**](https://dashboard.clerk.com/~/native-applications) page.
+- A `ClerkClientError` when the active session changes while Clerk creates the link, when Clerk's response isn't valid, or when no browser can open the link.
+
+For more information, see [Error handling](https://clerk.com/docs/ios/guides/development/custom-flows/error-handling.md).
+
+### Error codes
+
+When the sign-in on the web fails, `__clerk_error_code` is one of the following codes:
+
+| Code                        | Description                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_token`             | The link isn't valid.                                                                                                                                         |
+| `expired`                   | The link expired before anyone opened it. Links work for up to 60 seconds.                                                                                    |
+| `already_used`              | Someone already opened the link. Each link works once.                                                                                                        |
+| `source_session_invalid`    | The app's session ended, or the user can no longer sign in, such as when they're banned or locked.                                                            |
+| `impersonation_in_progress` | The browser is signed in to an [impersonation](https://clerk.com/docs/guides/users/impersonation.md?sdk=ios) session. It stays in that session.               |
+| `other_user_signed_in`      | The browser is signed in only as a different user. It stays signed in as that user.                                                                           |
+| `cross_site_request`        | The browser didn't treat the link as a direct navigation. On Android, this happens when the intent that opens the link doesn't name your app as the referrer. |
 
 ---
 
@@ -267566,6 +268602,32 @@ The Backend `TestingToken` object holds information about a [Testing Token](http
 
 ========================================================================
 
+# docs/reference/backend/types/backend-user-search-metadata-filter.md
+
+========================================================================
+
+# The Backend UserSearchMetadataFilter object
+
+A filter on user metadata. A user matches when the filter's `match` holds for the value at `key` in the metadata named by `scope`.
+
+## Properties
+
+| Property                      | Type                                         | Description                                                                                                                                                                                          |
+| ----------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <a id="key"></a> `key`        | `string`                                     | A dot-separated path into the metadata, for example `settings.theme`. Escape a literal dot in a key as `\.`.                                                                                         |
+| <a id="match"></a> `match`    | `"exists" | "equals"`             | `exists` matches users that hold the key, whether it holds a value or nested keys. `equals` matches the whole value, case-insensitively. If the key holds an array, `equals` matches any item in it. |
+| <a id="negate"></a> `negate?` | `boolean`                                    | If `true`, `exists` matches users that do not hold the key, and `equals` matches users that hold the key with a different value.                                                                     |
+| <a id="scope"></a> `scope`    | `"public" | "private" | "unsafe"` | The metadata to match against.                                                                                                                                                                       |
+| <a id="value"></a> `value?`   | `string`                                     | The value to compare against. Required for `equals` and not allowed for `exists`.                                                                                                                    |
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/reference/backend/types/backend-user.md
 
 ========================================================================
@@ -268723,6 +269785,97 @@ This method in the SDK is a wrapper around the BAPI endpoint `GET/users/{user_id
 
 ========================================================================
 
+# docs/reference/backend/user/get-user-list-without-count.md
+
+========================================================================
+
+# getUserListWithoutCount()
+
+> `getUserListWithoutCount()` requires `@clerk/backend` 3.32.0 or later.
+
+Retrieves the list of users in your instance without their total count. It takes the same parameters as `getUserList()` and returns the same users, but makes no request to count them, which can be slow for a search over many users. By default, the list is returned in descending order by creation date (newest first).
+
+There is no total, so page until a page holds fewer users than its `limit`.
+
+Returns an object with a `data` property that contains an array of [`User`](https://clerk.com/docs/reference/backend/types/backend-user.md) objects.
+
+```typescript
+function getUserListWithoutCount(params: UserListParams): Promise<{ data: User[] }>
+```
+
+## `UserListParams`
+
+| Property                      | Type                                                                                                                                                                                     | Description                                                                                                                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createdAtAfter?`             | `number`                                                                                                                                                                                 | Filters users who were created after the given date (with millisecond precision).                                                                                                      |
+| `createdAtBefore?`            | `number`                                                                                                                                                                                 | Filters users who were created before the given date (with millisecond precision).                                                                                                     |
+| `emailAddress?`               | `string[]`                                                                                                                                                                    | Filters users with the specified email addresses. Accepts up to 100 email addresses.                                                                                                   |
+| `externalId?`                 | `string[]`                                                                                                                                                                    | Filters users with the specified external IDs. Accepts up to 100 external IDs.                                                                                                         |
+| ~~`last_active_at_since?`~~   | `number`                                                                                                                                                                                 | **Deprecated.** Use `lastActiveAtAfter` instead. This parameter will be removed in a future version.                                                                                   |
+| `lastActiveAtAfter?`          | `number`                                                                                                                                                                                 | Filters users who were last active after the given date (with millisecond precision).                                                                                                  |
+| `lastActiveAtBefore?`         | `number`                                                                                                                                                                                 | Filters users who were last active before the given date (with millisecond precision).                                                                                                 |
+| `lastSignInAtAfter?`          | `number`                                                                                                                                                                                 | Filters users who were last signed in after the given date (with millisecond precision).                                                                                               |
+| `lastSignInAtBefore?`         | `number`                                                                                                                                                                                 | Filters users who were last signed in before the given date (with millisecond precision).                                                                                              |
+| <a id="limit"></a> `limit?`   | `number`                                                                                                                                                                                 | Maximum number of items returned per request. Must be an integer greater than zero and less than `501`. Can be used for paginating the results together with offset. Defaults to `10`. |
+| <a id="offset"></a> `offset?` | `number`                                                                                                                                                                                 | Skip the first `offset` items when paginating. Needs to be an integer greater or equal to zero. To be used in conjunction with `limit`. Defaults to `0`.                               |
+| `orderBy?`                    | `WithSign`<`"created_at" | "updated_at" | "email_address" | "web3wallet" | "first_name" | "last_name" | "phone_number" | "username" | "last_active_at" | "last_sign_in_at"`> | Filters users in a particular order. Prefix a value with `+` to sort in ascending order, or `-` to sort in descending order. Defaults to `-created_at`.                                |
+| `organizationId?`             | `string[]`                                                                                                                                                                    | Filters users who are members of the specified Organizations. Accepts up to 100 Organization IDs.                                                                                      |
+| `phoneNumber?`                | `string[]`                                                                                                                                                                    | Filters users with the specified phone numbers. Accepts up to 100 phone numbers.                                                                                                       |
+| `query?`                      | `string`                                                                                                                                                                                 | Filters users matching the given query across email addresses, phone numbers, usernames, Web3 wallet addresses, user IDs, first names, and last names. Partial matches supported.      |
+| `startingAfter?`              | `string`                                                                                                                                                                                 | The ID of the last user on the previous page. Only valid when `orderBy` is omitted, `created_at`, `+created_at`, or `-created_at`, and `offset` is omitted or `0`.                     |
+| `userId?`                     | `string[]`                                                                                                                                                                    | Filters users with the specified user IDs. Accepts up to 100 user IDs.                                                                                                                 |
+| `username?`                   | `string[]`                                                                                                                                                                    | Filters users with the specified usernames. Accepts up to 100 usernames.                                                                                                               |
+| `web3Wallet?`                 | `string[]`                                                                                                                                                                    | Filters users with the specified Web3 wallet addresses. Accepts up to 100 Web3 wallet addresses.                                                                                       |
+
+## Usage
+
+> Using `clerkClient` varies based on the SDK you're using. Refer to the [overview](https://clerk.com/docs/reference/backend/overview.md) for usage details, including guidance on [how to access the `userId` and other properties](https://clerk.com/docs/reference/backend/overview.md#example-get-the-userid-and-other-properties).
+
+### Basic
+
+```tsx
+const { data } = await clerkClient.users.getUserListWithoutCount()
+```
+
+### Page through users
+
+Gets users who match the query `test`, 100 at a time. Pagination uses `startingAfter`, which works only with `created_at` ordering (the default). See [Retrieve every user](https://clerk.com/docs/reference/backend/user/get-user-list.md#retrieve-every-user).
+
+```tsx
+const limit = 100
+let startingAfter: string | undefined
+
+while (true) {
+  const { data } = await clerkClient.users.getUserListWithoutCount({
+    query: 'test',
+    limit,
+    startingAfter,
+  })
+
+  for (const user of data) {
+    // Replace this with your own logic.
+    console.log(user.id)
+  }
+
+  if (data.length < limit) break
+  startingAfter = data[data.length - 1].id
+}
+```
+
+To page in any order, or to filter by metadata, use [`searchUsers()`](https://clerk.com/docs/reference/backend/user/search-users.md).
+
+## Backend API (BAPI) endpoint
+
+This method in the SDK is a wrapper around the BAPI endpoint `GET/users`. See the [BAPI reference](https://clerk.com/docs/reference/backend-api/tag/users/GET/users) for more information.
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
 # docs/reference/backend/user/get-user-list.md
 
 ========================================================================
@@ -269066,6 +270219,192 @@ curl -XPUT -H 'Authorization: Bearer {{secret}}' -H "Content-type: application/j
   }
 }' 'https://api.clerk.com/v1/users/{user_id}/metadata'
 ```
+
+---
+
+## Sitemap
+
+[Overview of all docs pages](https://clerk.com/docs/llms.txt)
+
+========================================================================
+
+# docs/reference/backend/user/search-users.md
+
+========================================================================
+
+# searchUsers()
+
+> `searchUsers()` requires `@clerk/backend` 3.32.0 or later.
+
+Retrieves one page of the users in your instance that match the given filters, or of all users when none are given. By default, the page is returned in descending order by creation date (newest first).
+
+Pages are linked by the `cursor` in the response. Pass `cursor.startingAfter` as `startingAfter` to get the next page, until it is `null`, or `cursor.endingBefore` as `endingBefore` to get the previous page. Paging by cursor works with every `orderBy` and does not slow down on later pages.
+
+Results are eventually consistent: a user created, updated, or deleted a short time ago may not yet be reflected in which users are returned, in their order, or in any count. To read a user right after you change them, get them by ID with `getUser()`.
+
+Returns a `data` property that contains an array of [`User`](https://clerk.com/docs/reference/backend/types/backend-user.md) objects, and a `cursor` property with the position of the adjacent pages. There is no `totalCount`; pass `remainingCount` to get a count in the `cursor`.
+
+```typescript
+function searchUsers(params: UserSearchParams): Promise<UserSearchResponse>
+```
+
+## `UserSearchParams`
+
+| Property              | Type                                                                                                                                                                                     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `banned?`             | `boolean`                                                                                                                                                                                | Filters users that are banned (`true`) or not banned (`false`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `createdAtAfter?`     | `number`                                                                                                                                                                                 | Filters users who were created after the given date (with millisecond precision).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `createdAtBefore?`    | `number`                                                                                                                                                                                 | Filters users who were created before the given date (with millisecond precision).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `deprovisioned?`      | `boolean`                                                                                                                                                                                | Filters users that are deprovisioned (`true`) or not deprovisioned (`false`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `emailAddress?`       | `string[]`                                                                                                                                                                    | Filters users with the specified email addresses. Accepts up to 100 email addresses.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `emailAddressQuery?`  | `string`                                                                                                                                                                                 | Filters users with emails that match the given query, via case-insensitive partial match. For example, `emailAddressQuery=ello` will match a user with the email `HELLO@example.com`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `endingBefore?`       | `string`                                                                                                                                                                                 | The `cursor.endingBefore` of a previous page. Returns the page before that one. It cannot be combined with `startingAfter`. A page read backward can hold fewer users than `limit` even when more users exist.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `externalId?`         | `string[]`                                                                                                                                                                    | Filters users with the specified external IDs. Accepts up to 100 external IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `lastActiveAtAfter?`  | `number`                                                                                                                                                                                 | Filters users who were last active after the given date (with millisecond precision).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `lastActiveAtBefore?` | `number`                                                                                                                                                                                 | Filters users who were last active before the given date (with millisecond precision).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `lastSignInAtAfter?`  | `number`                                                                                                                                                                                 | Filters users who were last signed in after the given date (with millisecond precision).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `lastSignInAtBefore?` | `number`                                                                                                                                                                                 | Filters users who were last signed in before the given date (with millisecond precision).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `limit?`              | `number`                                                                                                                                                                                 | Maximum number of users returned per page. Must be an integer greater than zero and less than `501`. Defaults to `10`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `metadata?`           | <code><a href="https://clerk.com/docs/reference/backend/types/backend-user-search-metadata-filter.md">UserSearchMetadataFilter</a>[]</code>                                              | Filters users that match every one of the given metadata filters. Accepts up to 10 filters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `nameQuery?`          | `string`                                                                                                                                                                                 | Filters users with names that match the given query, via case-insensitive partial match.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `orderBy?`            | `WithSign`<`"created_at" | "updated_at" | "email_address" | "web3wallet" | "first_name" | "last_name" | "phone_number" | "username" | "last_active_at" | "last_sign_in_at"`> | Filters users in a particular order. Prefix a value with `+` to sort in ascending order, or `-` to sort in descending order. Defaults to `-created_at`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `organizationId?`     | `string[]`                                                                                                                                                                    | Filters users who are members of the specified Organizations. Accepts up to 100 Organization IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `phoneNumber?`        | `string[]`                                                                                                                                                                    | Filters users with the specified phone numbers. Accepts up to 100 phone numbers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `phoneNumberQuery?`   | `string`                                                                                                                                                                                 | Filters users with phone numbers that match the given query, via case-insensitive partial match. For example, `phoneNumberQuery=555` will match a user with the phone number `+1555xxxxxxx`.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `provider?`           | `string`                                                                                                                                                                                 | Filters users that have an external account with the specified provider, for example `oauth_google`. Must be used together with `providerUserId`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `providerUserId?`     | `string[]`                                                                                                                                                                    | Filters users with the specified provider user IDs for the given `provider`. Must be used together with `provider`. Accepts up to 100 provider user IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `query?`              | `string`                                                                                                                                                                                 | Filters users matching the given query across email addresses, phone numbers, usernames, Web3 wallet addresses, user IDs, first names, and last names. Partial matches supported.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `remainingCount?`     | `100 | 1000 | 10000 | "exact"`                                                                                                                                                | Also counts the users from the start of this page onward, this page included. On the first page that is every user the request matches. A number counts up to that many: the response's cursor carries `remainingCountExact` when there are fewer users than the number, and otherwise `remainingCountAtLeast`, set to that number. `'exact'` counts them all, with no limit. It takes longer the more users match, and the request fails if the count does not finish in time. The count is computed separately from the page. Treat it as a close estimate: it can differ slightly from the number of users that paging through the results returns. |
+| `startingAfter?`      | `string`                                                                                                                                                                                 | The `cursor.startingAfter` of the previous page. Omit it for the first page, and keep every other parameter the same across pages.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `userId?`             | `string[]`                                                                                                                                                                    | Filters users with the specified user IDs. Accepts up to 100 user IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `username?`           | `string[]`                                                                                                                                                                    | Filters users with the specified usernames. Accepts up to 100 usernames.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `usernameQuery?`      | `string`                                                                                                                                                                                 | Filters users with usernames that match the given query, via case-insensitive partial match. For example, `usernameQuery=CoolUser` will match a user with the username `SomeCoolUser`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `web3Wallet?`         | `string[]`                                                                                                                                                                    | Filters users with the specified Web3 wallet addresses. Accepts up to 100 Web3 wallet addresses.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+## Usage
+
+> Using `clerkClient` varies based on the SDK you're using. Refer to the [overview](https://clerk.com/docs/reference/backend/overview.md) for usage details, including guidance on [how to access the `userId` and other properties](https://clerk.com/docs/reference/backend/overview.md#example-get-the-userid-and-other-properties).
+
+### Basic
+
+```tsx
+const { data, cursor } = await clerkClient.users.searchUsers()
+```
+
+### Page through users
+
+Cursor pagination works with every `orderBy` value and filter. Request the first page without a cursor. For later pages, pass either `cursor.startingAfter` as `startingAfter` or `cursor.endingBefore` as `endingBefore`, not both. `cursor.hasNextPage` tells you whether more users follow the current page.
+
+The following example gets the users who signed in most recently, then the next page, then the page before it:
+
+```tsx
+const firstPage = await clerkClient.users.searchUsers({
+  limit: 100,
+  orderBy: '-last_sign_in_at',
+})
+
+if (firstPage.cursor.startingAfter) {
+  const nextPage = await clerkClient.users.searchUsers({
+    limit: 100,
+    orderBy: '-last_sign_in_at',
+    startingAfter: firstPage.cursor.startingAfter,
+  })
+
+  if (nextPage.cursor.endingBefore) {
+    const previousPage = await clerkClient.users.searchUsers({
+      limit: 100,
+      orderBy: '-last_sign_in_at',
+      endingBefore: nextPage.cursor.endingBefore,
+    })
+  }
+}
+```
+
+When you page through users:
+
+- Keep `limit`, `orderBy`, and every filter the same across requests. A cursor belongs to the order it was issued for, and the request fails if you pass it with a different `orderBy`.
+- A page you read backward with `endingBefore` can hold fewer users than `limit`, even when more users exist before it.
+
+### Retrieve every user
+
+To export, sync, or read all of your users, page forward until `cursor.startingAfter` is `null`. Set `limit` to an integer from 1 to 500.
+
+The following example gets users one at a time without holding the entire list in memory:
+
+```tsx
+async function* listAllUsers() {
+  let startingAfter: string | undefined
+
+  while (true) {
+    const { data, cursor } = await clerkClient.users.searchUsers({
+      limit: 500,
+      orderBy: '+created_at',
+      startingAfter,
+    })
+    yield* data
+
+    if (!cursor.startingAfter) return
+    startingAfter = cursor.startingAfter
+  }
+}
+
+for await (const user of listAllUsers()) {
+  // Replace this with your export or sync logic.
+  console.log(user.id)
+}
+```
+
+The export can miss users who sign up or change while it runs.
+
+### Count the remaining users
+
+Pass `remainingCount` to count the users from the start of the current page onward, including the page itself. On the first page, that's every user the request matches. Set it to `100`, `1000`, or `10000` to count up to that many, or to `'exact'` to count them all.
+
+If you pass a number, the `cursor` has `remainingCountExact` when fewer users than that number remain. Otherwise, it has `remainingCountAtLeast`, set to that number. If you pass `'exact'`, the `cursor` has `remainingCountExact`.
+
+The following example shows the number of users who match, up to 1,000:
+
+```tsx
+const { data, cursor } = await clerkClient.users.searchUsers({
+  limit: 20,
+  remainingCount: 1000,
+})
+
+if (cursor.remainingCountExact !== undefined) {
+  console.log(`${cursor.remainingCountExact} users match.`)
+} else {
+  console.log(`At least ${cursor.remainingCountAtLeast} users match.`)
+}
+```
+
+Clerk computes the count separately from the page, so it can differ slightly from the number of users you get by paging through the results.
+
+A larger number makes the request slower, and an exact count takes longer the more users match. If an exact count doesn't finish in time, the request fails with a `422` error and the code `users_exact_count_timed_out`. Retry with a number, or without `remainingCount`.
+
+### Filter by metadata
+
+Use `metadata` to get the users whose [public, private, or unsafe metadata](https://clerk.com/docs/guides/users/extending.md) matches the filters you pass. Pass up to 10 filters. A user must match all of them. See the [`UserSearchMetadataFilter` object](https://clerk.com/docs/reference/backend/types/backend-user-search-metadata-filter.md) for the filter properties.
+
+If a key holds an array, `equals` matches any item in it. A negated `equals` filter matches only users who have the key with a different value. Pass boolean and numeric values as strings, such as `'true'` and `'5'`.
+
+The following example gets the users on the `pro` plan who have a Stripe customer ID in their private metadata and don't have an `onboardingComplete` key in their public metadata:
+
+```tsx
+const { data, cursor } = await clerkClient.users.searchUsers({
+  limit: 50,
+  metadata: [
+    { scope: 'public', key: 'plan', match: 'equals', value: 'pro' },
+    { scope: 'private', key: 'stripeCustomerId', match: 'exists' },
+    { scope: 'public', key: 'onboardingComplete', match: 'exists', negate: true },
+  ],
+})
+```
+
+To get the next page, pass the same `metadata` with `startingAfter`, as described in [Page through users](#page-through-users).
+
+## Backend API (BAPI) endpoint
+
+This method in the SDK is a wrapper around the BAPI endpoint `GET/users` with `pagination=cursor`. See the [BAPI reference](https://clerk.com/docs/reference/backend-api/tag/users/GET/users) for more information.
 
 ---
 
