@@ -1,6 +1,6 @@
 # Index — Clerk
 Source: https://clerk.com/docs/llms.txt
-Pages: 2811
+Pages: 2818
 
 | Path | First heading |
 |---|---|
@@ -13,6 +13,7 @@ Pages: 2811
 | [docs/android/guides/development/custom-flows/account-updates/user-impersonation.md](https://clerk.com/docs/android/guides/development/custom-flows/account-updates/user-impersonation.md) | Build a custom flow for handling user impersonation |
 | [docs/android/guides/development/custom-flows/authentication/biometric-sign-in.md](https://clerk.com/docs/android/guides/development/custom-flows/authentication/biometric-sign-in.md) | Build a custom authentication flow using biometric sign-in |
 | [docs/android/guides/development/custom-flows/error-handling.md](https://clerk.com/docs/android/guides/development/custom-flows/error-handling.md) | Error handling |
+| [docs/android/guides/development/deployment/app-review.md](https://clerk.com/docs/android/guides/development/deployment/app-review.md) | Prepare a sign-in for App Store and Google Play review |
 | [docs/android/guides/development/minimum-app-version.md](https://clerk.com/docs/android/guides/development/minimum-app-version.md) | Require a minimum app version |
 | [docs/android/guides/development/native-to-web.md](https://clerk.com/docs/android/guides/development/native-to-web.md) | Open your web app signed in from a native app |
 | [docs/android/guides/secure/authorization-checks.md](https://clerk.com/docs/android/guides/secure/authorization-checks.md) | Authorization checks |
@@ -536,6 +537,7 @@ Pages: 2811
 | [docs/expo/guides/development/custom-flows/authentication/google-one-tap.md](https://clerk.com/docs/expo/guides/development/custom-flows/authentication/google-one-tap.md) | Build a custom Google One Tap authentication flow |
 | [docs/expo/guides/development/custom-flows/authentication/waitlist.md](https://clerk.com/docs/expo/guides/development/custom-flows/authentication/waitlist.md) | Build a custom waitlist form |
 | [docs/expo/guides/development/custom-flows/error-handling.md](https://clerk.com/docs/expo/guides/development/custom-flows/error-handling.md) | Error handling |
+| [docs/expo/guides/development/deployment/app-review.md](https://clerk.com/docs/expo/guides/development/deployment/app-review.md) | Prepare a sign-in for App Store and Google Play review |
 | [docs/expo/guides/development/minimum-app-version.md](https://clerk.com/docs/expo/guides/development/minimum-app-version.md) | Require a minimum app version |
 | [docs/expo/guides/development/native-to-web.md](https://clerk.com/docs/expo/guides/development/native-to-web.md) | Open your web app signed in from a native app |
 | [docs/expo/guides/development/webhooks/billing.md](https://clerk.com/docs/expo/guides/development/webhooks/billing.md) | Clerk Billing webhooks |
@@ -795,6 +797,8 @@ Pages: 2811
 | [docs/guides/account-portal/disable-account-portal.md](https://clerk.com/docs/guides/account-portal/disable-account-portal.md) | Disabling the Account Portal |
 | [docs/guides/account-portal/getting-started.md](https://clerk.com/docs/guides/account-portal/getting-started.md) | Getting started with the Account Portal |
 | [docs/guides/account-portal/overview.md](https://clerk.com/docs/guides/account-portal/overview.md) | Account Portal overview |
+| [docs/guides/ai/agent-management.md](https://clerk.com/docs/guides/ai/agent-management.md) | Agent management |
+| [docs/guides/ai/agent-tasks.md](https://clerk.com/docs/guides/ai/agent-tasks.md) | Agent Tasks (Beta) |
 | [docs/guides/ai/eve/api-keys-and-m2m.md](https://clerk.com/docs/guides/ai/eve/api-keys-and-m2m.md) | API keys & M2M |
 | [docs/guides/ai/eve/authorize-tool-calls.md](https://clerk.com/docs/guides/ai/eve/authorize-tool-calls.md) | Authorize tool calls |
 | [docs/guides/ai/eve/custom-channel-auth.md](https://clerk.com/docs/guides/ai/eve/custom-channel-auth.md) | Custom channel auth |
@@ -1154,6 +1158,7 @@ Pages: 2811
 | [docs/ios/guides/customizing-clerk/clerk-theme.md](https://clerk.com/docs/ios/guides/customizing-clerk/clerk-theme.md) | ClerkTheme |
 | [docs/ios/guides/development/custom-flows/authentication/biometric-sign-in.md](https://clerk.com/docs/ios/guides/development/custom-flows/authentication/biometric-sign-in.md) | Build a custom authentication flow using biometric sign-in |
 | [docs/ios/guides/development/custom-flows/error-handling.md](https://clerk.com/docs/ios/guides/development/custom-flows/error-handling.md) | Error handling |
+| [docs/ios/guides/development/deployment/app-review.md](https://clerk.com/docs/ios/guides/development/deployment/app-review.md) | Prepare a sign-in for App Store and Google Play review |
 | [docs/ios/guides/development/minimum-app-version.md](https://clerk.com/docs/ios/guides/development/minimum-app-version.md) | Require a minimum app version |
 | [docs/ios/guides/development/native-to-web.md](https://clerk.com/docs/ios/guides/development/native-to-web.md) | Open your web app signed in from a native app |
 | [docs/ios/guides/secure/authorization-checks.md](https://clerk.com/docs/ios/guides/secure/authorization-checks.md) | Authorization checks |
@@ -2265,6 +2270,7 @@ Pages: 2811
 | [docs/reference/backend/sessions/get-session.md](https://clerk.com/docs/reference/backend/sessions/get-session.md) | getSession() |
 | [docs/reference/backend/sessions/get-token.md](https://clerk.com/docs/reference/backend/sessions/get-token.md) | getToken() |
 | [docs/reference/backend/sessions/revoke-session.md](https://clerk.com/docs/reference/backend/sessions/revoke-session.md) | revokeSession() |
+| [docs/reference/backend/sessions/update-session.md](https://clerk.com/docs/reference/backend/sessions/update-session.md) | updateSession() |
 | [docs/reference/backend/sessions/verify-session.md](https://clerk.com/docs/reference/backend/sessions/verify-session.md) | verifySession() (deprecated) |
 | [docs/reference/backend/sign-in-tokens/create-sign-in-token.md](https://clerk.com/docs/reference/backend/sign-in-tokens/create-sign-in-token.md) | createSignInToken() |
 | [docs/reference/backend/sign-in-tokens/revoke-sign-in-token.md](https://clerk.com/docs/reference/backend/sign-in-tokens/revoke-sign-in-token.md) | revokeSignInToken() |
@@ -2336,6 +2342,7 @@ Pages: 2811
 | [docs/reference/backend/user/get-user-oauth-access-token.md](https://clerk.com/docs/reference/backend/user/get-user-oauth-access-token.md) | getUserOauthAccessToken() |
 | [docs/reference/backend/user/get-user.md](https://clerk.com/docs/reference/backend/user/get-user.md) | getUser() |
 | [docs/reference/backend/user/lock-user.md](https://clerk.com/docs/reference/backend/user/lock-user.md) | lockUser() |
+| [docs/reference/backend/user/merge-user.md](https://clerk.com/docs/reference/backend/user/merge-user.md) | mergeUser() |
 | [docs/reference/backend/user/remove-password.md](https://clerk.com/docs/reference/backend/user/remove-password.md) | removePassword() |
 | [docs/reference/backend/user/replace-user-metadata.md](https://clerk.com/docs/reference/backend/user/replace-user-metadata.md) | replaceUserMetadata() |
 | [docs/reference/backend/user/search-users.md](https://clerk.com/docs/reference/backend/user/search-users.md) | searchUsers() |
